@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   dependencies:
-    runs-on: ${{ vars.IDLE_BACKGROUND_RUNNER || 'idle-background-linux-x64' }}
+    runs-on: ${{ vars.IDLE_HOSTED_LINUX_RUNNER }}
     outputs:
       artifact: ${{ steps.save.outputs.artifact-id }}
     steps:
