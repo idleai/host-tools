@@ -7,7 +7,17 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
+if (( $# > 1 )) || [[ $# == 1 && $1 != --native && $1 != --wasm ]]; then
+    echo "Usage: scripts/lint.sh [--native|--wasm]" >&2
+    exit 2
+fi
 source scripts/released-dependencies.sh
+
+# The standalone lint suite runs both targets. CI uses a separate Wasm job.
+wasm_clippy=(cargo clippy -p idle-protocol -p idle-history -p idle-history-graph --lib --all-features --locked --target wasm32-unknown-unknown -- -D warnings)
+if [[ ${1:-} == --wasm ]]; then
+    exec "${wasm_clippy[@]}"
+fi
 
 PASS=true
 SUMMARY=""
@@ -55,7 +65,7 @@ check "cargo check" cargo check --workspace --all-targets --all-features --locke
 check "dependency boundaries" python3 scripts/check-dependency-boundaries.py
 
 # ---------------------------------------------------------------------------
-# Clippy also checks all targets; cargo test below includes doctests.
+# Check all targets with Clippy.
 # ---------------------------------------------------------------------------
 check "cargo clippy" cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
@@ -64,7 +74,11 @@ check "cargo clippy" cargo clippy --workspace --all-targets --all-features --loc
 # ---------------------------------------------------------------------------
 check "engine integration tools" python3 scripts/install-artifacts.py engine
 check "TypeScript interoperability tools" npm --prefix packages/history-runtime run build
-check "cargo test" cargo test --workspace --all-features --locked
+if [[ ${IDLE_RUST_TEST_RUNNER:-cargo} == nextest ]]; then
+    check "Nextest and Cargo doctests" bash scripts/check-rust-tests.sh
+else
+    check "cargo test" cargo test --workspace --all-features --locked
+fi
 
 # ---------------------------------------------------------------------------
 # Rustdoc lint checks
@@ -73,7 +87,9 @@ check "cargo test" cargo test --workspace --all-features --locked
 check "cargo doc" cargo doc --workspace --all-features --no-deps --locked
 
 # Portable libraries must satisfy the same policy on WASM.
-check "cargo clippy (wasm32)" cargo clippy -p idle-protocol -p idle-history -p idle-history-graph --lib --all-features --locked --target wasm32-unknown-unknown -- -D warnings
+if [[ ${1:-} != --native ]]; then
+    check "cargo clippy (wasm32)" "${wasm_clippy[@]}"
+fi
 
 # ---------------------------------------------------------------------------
 # Dependency policy

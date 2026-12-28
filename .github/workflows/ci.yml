@@ -117,23 +117,28 @@ jobs:
       run:
         working-directory: host-tools
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@v7
         with:
           path: host-tools
           ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - &rust
+        uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.97.0
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
-      - uses: actions/download-artifact@v8
+      - &download_dependencies
+        uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.dependencies.outputs.artifact_id }}
           path: ${{ github.workspace }}/../release-inputs
-      - name: Restore this build's dependency selection
+      - &restore_dependencies
+        name: Restore this build's dependency selection
         run: python3 scripts/release_dependencies.py restore
-      - uses: Swatinem/rust-cache@v2
+      - &rust_cache
+        uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
           workspaces: "host-tools -> target"
@@ -148,8 +153,35 @@ jobs:
         with:
           tool: cargo-deny@0.20.2
           fallback: none
-      - name: Run the full check suite
-        run: bash scripts/check.sh
+      - name: Install Nextest
+        if: runner.environment == 'self-hosted'
+        uses: taiki-e/install-action@4cef1412cce204788f482e778a0b9187f9626a29 # v2.87.21
+        with:
+          tool: cargo-nextest@0.9.146
+          fallback: none
+      - name: Run Rust and integration checks
+        env:
+          IDLE_RUST_TEST_RUNNER: ${{ runner.environment == 'self-hosted' && 'nextest' || 'cargo' }}
+        # A full-platform replay can check out a tag predating the target flags.
+        run: bash scripts/check.sh ${{ !inputs.all_platforms && '--native' || '' }}
+
+  wasm:
+    name: WebAssembly
+    if: ${{ !inputs.all_platforms }}
+    needs: dependencies
+    env:
+      IDLE_RELEASE_INPUTS: ${{ github.workspace }}/../release-inputs/released-dependencies.json
+    runs-on: *linux_ci
+    defaults:
+      run:
+        working-directory: host-tools
+    steps:
+      - *checkout
+      - *rust
+      - *download_dependencies
+      - *restore_dependencies
+      - *rust_cache
+      - run: bash scripts/check.sh --wasm
 
   windows_dependencies:
     name: Restore shared dependencies on Windows
@@ -181,7 +213,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [dependencies, check, windows_dependencies]
+    needs: [dependencies, check, wasm, windows_dependencies]
     runs-on: *linux_ci
     permissions:
       contents: read
@@ -190,6 +222,7 @@ jobs:
       - name: Require successful selected checks
         env:
           NEEDS: ${{ toJSON(needs) }}
+          SELECTED_WASM: ${{ !inputs.all_platforms }}
           SELECTED_WINDOWS_DEPENDENCIES: ${{ needs.dependencies.outputs.windows_dependencies }}
         run: |
           python3 - <<'PY'
