@@ -23,7 +23,7 @@ idle-history = { registry = "idle-host-tools", path = "../idle-history", version
 idle-protocol = { registry = "idle-host-tools", path = "../idle-protocol", version = "0.7.0" }
 idle-repository = { registry = "idle-host-tools", path = "../idle-repository", version = "0.7.0", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
-serde_json = "=1.0.151"
+serde_json = "=1.0.157"
 editchain-engine = { registry = "idle-editchain", version = ">=0.1.6, <1.0.0" }
 editchain-index = { registry = "idle-editchain", version = ">=0.1.6, <1.0.0", optional = true }
 idle-history-graph = { registry = "idle-host-tools", version = "0.7.0", path = "../idle-history-graph", optional = true }

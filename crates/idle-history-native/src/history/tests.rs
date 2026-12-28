@@ -809,3 +809,56 @@ fn timeline_lock_contention_uses_the_retryable_query_reply_and_releases_handles(
         assert!(response.pointer("/body/Ok/Timeline").is_some());
     }
 }
+
+#[test]
+fn typed_reads_require_the_installed_repository_chain_and_record() -> Result {
+    use idle_history::query::{Filter, Page, Query, QueryAction, QueryResult};
+    let root = tempfile::tempdir()?;
+    let engine = Engine::open(root.path())?;
+    let _accepted = engine.append(&original(1, Payload::Inline(b"native bytes".to_vec()))?)?;
+    let service = service::Service::new(service::Binding {
+        repository: binding(),
+        chain_directory: root.path().to_path_buf(),
+        retained_directory: None,
+        repository_directory: None,
+    })?;
+    let mut query = Query {
+        chain: "chain".into(),
+        action: QueryAction::History {
+            filter: Filter::default(),
+            page: Page::default(),
+        },
+    };
+    let QueryResult::History(page) = service.query(&binding(), &query).map_err(|e| e.message)?
+    else {
+        return Err("expected a history page".into());
+    };
+    let mut requested = Request {
+        binding: binding(),
+        source: Source::Current,
+        record: page
+            .observations
+            .first()
+            .ok_or("missing record")?
+            .record
+            .clone(),
+        target: Target::Original,
+    };
+    let output = service.preview(&requested)?;
+    if output.documents.first().ok_or("missing original")?.bytes != b"native bytes" {
+        return Err("the exact original did not round trip".into());
+    }
+    requested.binding.repository_id = "other".into();
+    if service.query(&requested.binding, &query).is_ok() {
+        return Err("a sibling repository was able to reuse this reader".into());
+    }
+    if !matches!(service.preview(&requested), Err(error) if error.code == FailureCode::BindingMismatch)
+    {
+        return Err("record reads must also check the binding".into());
+    }
+    query.chain = "other".into();
+    if service.query(&binding(), &query).is_ok() {
+        return Err("query crossed the installed chain boundary".into());
+    }
+    Ok(())
+}
