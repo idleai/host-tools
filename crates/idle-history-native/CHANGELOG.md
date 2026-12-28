@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.4](https://github.com/idleai/host-tools/compare/idle-history-native-v0.7.3...idle-history-native-v0.7.4) - 2026-12-28
+
+### Other
+
+- update Cargo.lock dependencies
+
 ## [0.7.3](https://github.com/idleai/host-tools/compare/idle-history-native-v0.7.2...idle-history-native-v0.7.3) - 2026-12-28
 
 ### Other
