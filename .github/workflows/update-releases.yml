@@ -15,7 +15,7 @@ concurrency:
 jobs:
   check:
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ vars.IDLE_BACKGROUND_RUNNER || 'idle-background-linux-x64' }}
+    runs-on: ${{ vars.IDLE_HOSTED_LINUX_RUNNER }}
     steps:
       - uses: actions/checkout@v7
         with:
