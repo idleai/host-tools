@@ -18,9 +18,9 @@
           "package": "editchain",
           "repository": "idleai/editchain",
           "sha256": {
-            "linux-x64": "8927f95adf7203b90ab94a9ee0e57a0f8ac4686b79552924df842ce3c70c2c85"
+            "linux-x64": "637204b1d5707255efcd4fbecba13725e2935fb84bccd940dd1904e111d135f8"
           },
-          "tag": "editchain-v0.1.9",
+          "tag": "editchain-v0.1.10",
           "version": ">=0.1.6, <1.0.0"
         }
       },

@@ -721,9 +721,9 @@ dependencies = [
 
 [[package]]
 name = "editchain-core"
-version = "0.1.9"
+version = "0.1.10"
 source = "sparse+https://raw.githubusercontent.com/idleai/editchain/cargo-index/"
-checksum = "3c5b1ff6f0571b451ebd19248352bb0310cb06af92e01a49a9bdbcdedef08d75"
+checksum = "d791781f88cdf26e454924d28da89ab26e6e6e0cb0d3e97806bba0da9a5e8c7d"
 dependencies = [
  "blake3",
  "serde",
@@ -731,9 +731,9 @@ dependencies = [
 
 [[package]]
 name = "editchain-engine"
-version = "0.1.9"
+version = "0.1.10"
 source = "sparse+https://raw.githubusercontent.com/idleai/editchain/cargo-index/"
-checksum = "3f458ad7a44c0d2203f19b519798ccb95d96a9bf3f0df2aee82c3c787f16b081"
+checksum = "42933cfdcffc9bfb9e7200fdffb1809c22926aabc405de78432cdfe11c56a78a"
 dependencies = [
  "blake3",
  "editchain-core",
@@ -744,9 +744,9 @@ dependencies = [
 
 [[package]]
 name = "editchain-git"
-version = "0.1.9"
+version = "0.1.10"
 source = "sparse+https://raw.githubusercontent.com/idleai/editchain/cargo-index/"
-checksum = "16dc81198bac98956a7a672b98908fce7354ef401c259342f8f572937594fe4c"
+checksum = "afa6785d5d3a1bae785ed3ddd76e87f50e7a2858080f1525d6cdbd4a4575353f"
 dependencies = [
  "editchain-core",
  "gix",
@@ -755,9 +755,9 @@ dependencies = [
 
 [[package]]
 name = "editchain-index"
-version = "0.1.9"
+version = "0.1.10"
 source = "sparse+https://raw.githubusercontent.com/idleai/editchain/cargo-index/"
-checksum = "8e5abfbb3440e8b1c27aa452d3edad20648ec733770aaa569ab8b56b7999f20e"
+checksum = "0f45853b9f1a82c658dae7943dd70634ee487eb35329993c58db8f4c0493a4cf"
 dependencies = [
  "editchain-core",
  "editchain-index-pages",
@@ -767,9 +767,9 @@ dependencies = [
 
 [[package]]
 name = "editchain-index-pages"
-version = "0.1.9"
+version = "0.1.10"
 source = "sparse+https://raw.githubusercontent.com/idleai/editchain/cargo-index/"
-checksum = "bb26e52860e1cc74973a565fc78225db386e9c771f2888211f027e33c0bd7553"
+checksum = "4fc3dec91368725c704506d929a69cf3e21e7765584c95b795727166abce5490"
 dependencies = [
  "blake3",
  "ciborium",
@@ -778,9 +778,9 @@ dependencies = [
 
 [[package]]
 name = "editchain-store"
-version = "0.1.9"
+version = "0.1.10"
 source = "sparse+https://raw.githubusercontent.com/idleai/editchain/cargo-index/"
-checksum = "c38f9e881b89b2ab34a2f32dddacf002312ce77baa5602f7f7fe771b43c5015f"
+checksum = "043c3626e275c3bcac631c419427b37b3f281d413cd7fb0aeadf2176cb708c82"
 dependencies = [
  "blake3",
  "crc",
@@ -793,9 +793,9 @@ dependencies = [
 
 [[package]]
 name = "editchain-sync"
-version = "0.1.9"
+version = "0.1.10"
 source = "sparse+https://raw.githubusercontent.com/idleai/editchain/cargo-index/"
-checksum = "7ab66b39579268c53398feeaabb38648854f34e863371ea848e93cac716a5d97"
+checksum = "d844244298519f290ab947eb0b616957b77f936235d5bf2860248a821ae5b533"
 dependencies = [
  "base64",
  "blake3",
@@ -2200,7 +2200,7 @@ dependencies = [
 
 [[package]]
 name = "idle-coordination"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "async-trait",
  "base64",
@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "idle-editor-capture"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "blake3",
  "editchain-core",
@@ -2241,7 +2241,7 @@ dependencies = [
 
 [[package]]
 name = "idle-history"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "editchain-core",
  "facet",
@@ -2252,7 +2252,7 @@ dependencies = [
 
 [[package]]
 name = "idle-history-collector"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "blake3",
  "ctrlc",
@@ -2269,7 +2269,7 @@ dependencies = [
 
 [[package]]
 name = "idle-history-graph"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "editchain-core",
  "editchain-index",
@@ -2280,7 +2280,7 @@ dependencies = [
 
 [[package]]
 name = "idle-history-import"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "blake3",
  "editchain-core",
@@ -2300,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "idle-history-native"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "blake3",
  "editchain-core",
@@ -2322,7 +2322,7 @@ dependencies = [
 
 [[package]]
 name = "idle-history-tools"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "clap",
  "ctrlc",
@@ -2339,7 +2339,7 @@ dependencies = [
 
 [[package]]
 name = "idle-host"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "idle-coordination",
  "idle-editor-capture",
@@ -2356,14 +2356,14 @@ dependencies = [
 
 [[package]]
 name = "idle-host-io"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "tokio",
 ]
 
 [[package]]
 name = "idle-protocol"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "facet",
  "schemars",
@@ -2373,7 +2373,7 @@ dependencies = [
 
 [[package]]
 name = "idle-repository"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "blake3",
  "editchain-core",
@@ -3812,7 +3812,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
