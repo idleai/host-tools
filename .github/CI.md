@@ -20,27 +20,29 @@ Release retries retain their prepared selection, and release version commits
 retain the tested inputs for explicit replay. Local build commands also resolve
 once unless `IDLE_RELEASE_INPUTS` supplies an existing record.
 
-The release watcher checks every six hours and starts main CI when the selected
-releases differ. This integration run uses the background workers and the full
-auxiliary checks. Fresh PR builds resolve immediately.
+The release watcher checks for new upstream versions every six hours. When
+the selection changes, it starts a full CI run on main. A fresh PR resolves
+dependencies immediately.
 
-Hosted preflight checks run before compilation. Windows dependency-script checks
-run when their scripts, artifact definitions or shared build inputs change, and
-for explicit full/release runs. The main Rust and WASM checks remain in ordinary
-CI. Clippy checks all targets; the ordinary Cargo test invocation also runs
-doctests, so neither needs a second equivalent command.
+After preflight, native and WebAssembly jobs run in parallel in separate
+checkouts. Both restore the same dependency record. Run `scripts/check.sh`
+to exercise both targets locally. To reproduce one job, use `--native` or
+`--wasm`. The standalone `scripts/lint.sh` still checks both targets.
+Full-platform replays use the combined command for compatibility with older
+tags that predate the target flags.
 
-`CI required` is the single merge result. Failed, cancelled, and unexpectedly
-skipped jobs fail it. Only checks explicitly excluded by the path selector may
-be skipped. Internal PRs use `IDLE_LINUX_RUNNER`; main, release and integration
-runs use `IDLE_BACKGROUND_RUNNER`. Unset variables select hosted Linux. Busy
-local runners queue work rather than automatically overflowing to hosted jobs.
+`CI required` waits for both jobs and every selected auxiliary check. Failed,
+cancelled and unexpectedly skipped jobs block the merge. Same-repository
+PRs and ordinary branch runs use `IDLE_LINUX_RUNNER`. Forks and verification
+of a supplied release revision use `IDLE_HOSTED_LINUX_RUNNER`.
 
-Version commits are staged on `ci/release/<source>` before release verification.
-The publish job records the successful `CI required` check on that exact commit
-and advances `main` with a normal fast-forward push. Failed validation or a newer
-main commit prevents promotion. The merge rules therefore need no bot bypass.
+On self-hosted Linux the native job uses cargo-nextest to run the workspace
+tests in parallel while Cargo runs doctests. To reproduce that selection
+with Nextest installed, use `IDLE_RUST_TEST_RUNNER=nextest scripts/check.sh --native`.
+Other runs use `cargo test`, including doctests. The Dev Tunnels SDK tests
+and collector smoke test also run in the native job.
 
-The repository's `CI required` ruleset accepts this check only from GitHub
-Actions, without requiring a fresh base-branch rebuild for every merge. Activate
-it after the release promotion workflow above lands on the default branch.
+Release verification runs on the prepared version commit. After the checks
+pass, the release workflow records `CI required` for that commit and promotes
+it to main if the source revision is still current. The promotion triggers
+CI again. A push from the release bot does not start another release.
