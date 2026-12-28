@@ -39,6 +39,11 @@ def main():
                     manifest.write(f"{json.dumps(name)} = {{ {fields} }}\n")
         environment = dict(os.environ)
         environment["CARGO_TARGET_DIR"] = str(root / "target/tunnels-sdk")
+        # Each temporary SDK checkout has a different workspace path. Reuse its
+        # dependency builds separately from the main workspace on this runner.
+        build_dir = environment.get("CARGO_BUILD_BUILD_DIR", "")
+        if environment.get("RUNNER_ENVIRONMENT") == "self-hosted" and build_dir.endswith("/{workspace-path-hash}"):
+            environment["CARGO_BUILD_BUILD_DIR"] = str(Path(build_dir).parent / "tunnels-sdk")
         print(f"Testing Microsoft Dev Tunnels {revision} with workspace SSH patches", flush=True)
         # Upstream also tests Ed25519 key generation, which the Microsoft fork
         # exposes only through rs-crypto. Enable it for this temporary test
