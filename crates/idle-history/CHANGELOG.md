@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1](https://github.com/idleai/host-tools/compare/idle-history-v0.7.0...idle-history-v0.7.1) - 2026-12-28
+
+### Other
+
+- Expose typed history reads and resolve aliased collector paths
+
 ## [0.6.3](https://github.com/idleai/host-tools/compare/idle-history-v0.6.2...idle-history-v0.6.3) - 2026-11-01
 
 ### Other
