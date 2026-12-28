@@ -144,7 +144,14 @@ jobs:
         with:
           tool: cargo-deny@0.20.2
           fallback: none
-      - run: bash scripts/check.sh
+      - name: Run the full check suite
+        run: |
+          # rustdoc sizes its own thread pool independently of Cargo's job limit.
+          if [[ "${{ runner.environment }}" == self-hosted ]]; then
+            cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:3])))')
+            exec taskset -c "$cpus" bash scripts/check.sh
+          fi
+          bash scripts/check.sh
 
   windows_dependencies:
     name: Restore shared dependencies on Windows

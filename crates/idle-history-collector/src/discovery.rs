@@ -203,8 +203,24 @@ pub(crate) fn belongs_to_workspace(file: &Path, workspace: &Path) -> io::Result<
     else {
         return Ok(true);
     };
-    let cwd = fs::canonicalize(cwd).unwrap_or_else(|_| normalize(cwd));
+    let cwd = resolve_existing_prefix(cwd)?;
     Ok(cwd.starts_with(fs::canonicalize(workspace)?))
+}
+
+// A removed worktree or missing child can still have a symlinked parent,
+// including the macOS /var alias. Resolve that parent before handling "..".
+fn resolve_existing_prefix(path: &Path) -> io::Result<PathBuf> {
+    for prefix in path.ancestors() {
+        match fs::canonicalize(prefix) {
+            Ok(base) => {
+                let suffix = path.strip_prefix(prefix).map_err(io::Error::other)?;
+                return Ok(normalize(&base.join(suffix)));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(normalize(path))
 }
 
 fn normalize(path: &Path) -> PathBuf {

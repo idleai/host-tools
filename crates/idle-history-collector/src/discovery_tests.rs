@@ -130,3 +130,24 @@ fn bare_repositories_and_parent_title_indexes_are_observed() {
     assert_ne!(before.git, after.git);
     assert_ne!(before.titles, after.titles);
 }
+
+#[cfg(unix)]
+#[test]
+fn missing_children_respect_the_resolved_workspace_boundary() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let workspace = root.path().join("repo");
+    fs::create_dir(&workspace)?;
+    let alias = root.path().join("alias");
+    std::os::unix::fs::symlink(&workspace, &alias)?;
+    std::os::unix::fs::symlink(root.path(), workspace.join("outside"))?;
+    let source = root.path().join("rollout.jsonl");
+    fs::write(&source, header(&alias.join("deleted/../child")))?;
+    if !belongs_to_workspace(&source, &workspace)? {
+        return Err(std::io::Error::other("workspace alias lost"));
+    }
+    fs::write(&source, header(&workspace.join("outside/deleted")))?;
+    if belongs_to_workspace(&source, &workspace)? {
+        return Err(std::io::Error::other("foreign source selected"));
+    }
+    Ok(())
+}

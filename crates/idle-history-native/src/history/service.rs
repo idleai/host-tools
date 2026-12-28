@@ -107,7 +107,7 @@ fn execute_body(binding: &Binding, body: serde_json::Value) -> ResponseBody {
             .map_err(|_error| idle_history::query::Error {
                 message: "Invalid history query.".to_owned(),
             })
-            .and_then(|request| read_query(binding, &request));
+            .and_then(|request| read_query(binding, &request.binding, &request.query));
         ResponseBody::Query(Box::new(result))
     } else {
         let result = serde_json::from_value(body)
@@ -122,11 +122,15 @@ fn execute_body(binding: &Binding, body: serde_json::Value) -> ResponseBody {
     }
 }
 
-fn read_query(binding: &Binding, request: &QueryRequest) -> idle_history::query::QueryOutput {
+fn read_query(
+    binding: &Binding,
+    repository: &RepositoryChainBinding,
+    query: &idle_history::query::Query,
+) -> idle_history::query::QueryOutput {
     let failure = |message: &str| idle_history::query::Error {
         message: message.to_owned(),
     };
-    if request.binding != binding.repository || request.query.chain != binding.repository.chain {
+    if repository != &binding.repository || query.chain != binding.repository.chain {
         return Err(failure(
             "The query belongs to a different repository or chain.",
         ));
@@ -134,15 +138,15 @@ fn read_query(binding: &Binding, request: &QueryRequest) -> idle_history::query:
     if !binding.chain_directory.is_dir() {
         return Err(failure("The bound history source is unavailable."));
     }
-    if let idle_history::query::QueryAction::Commit { repository, oid } = &request.query.action {
+    if let idle_history::query::QueryAction::Commit { repository, oid } = &query.action {
         return crate::git::document(binding, repository, oid)
             .map_err(idle_history::query::Error::new);
     }
-    if let idle_history::query::QueryAction::CommitFile { change } = &request.query.action {
+    if let idle_history::query::QueryAction::CommitFile { change } = &query.action {
         return crate::git::files::document(binding, change)
             .map_err(idle_history::query::Error::new);
     }
-    if let idle_history::query::QueryAction::Timeline(request) = &request.query.action {
+    if let idle_history::query::QueryAction::Timeline(request) = &query.action {
         return crate::timeline::execute(binding, request)
             .map(|result| idle_history::query::QueryResult::Timeline(Box::new(result)))
             .map_err(|error| {
@@ -156,7 +160,7 @@ fn read_query(binding: &Binding, request: &QueryRequest) -> idle_history::query:
     }
     let mut queries = ChainQueries::open(&binding.chain_directory)
         .map_err(|_error| failure("Unable to read the bound history source."))?;
-    crate::query::execute(&mut queries, &binding.repository.chain, &request.query)
+    crate::query::execute(&mut queries, &binding.repository.chain, query)
 }
 
 fn read_projection(
@@ -255,6 +259,28 @@ impl Service {
             ));
         }
         Ok(Self { binding })
+    }
+
+    /// Read through the installed Git and history sources without a JSON round trip.
+    /// In-process callers own their payload size limits. The framed service keeps
+    /// its separate request and response limits.
+    ///
+    /// # Errors
+    /// Rejects a different checkout or chain, invalid queries, and unavailable records.
+    pub fn query(
+        &self,
+        repository: &RepositoryChainBinding,
+        query: &idle_history::query::Query,
+    ) -> idle_history::query::QueryOutput {
+        read_query(&self.binding, repository, query)
+    }
+
+    /// Resolve the exact record and digest against the selected installed source.
+    ///
+    /// # Errors
+    /// Returns the same binding, record and content failures as the framed service.
+    pub fn preview(&self, request: &Request) -> Result<Preview, Failure> {
+        execute(&self.binding, request)
     }
 
     /// Execute one bounded request, preserving the standalone service's typed replies.

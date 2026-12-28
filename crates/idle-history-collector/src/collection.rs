@@ -35,7 +35,7 @@ impl Collector {
     }
 
     pub(crate) fn collect(&mut self, paths: &[PathBuf]) -> io::Result<Update> {
-        let paths = selected_paths(&self.binding.sessions, paths)?;
+        let (raw_root, paths) = selected_paths(&self.binding.sessions, paths)?;
         let repositories = Repositories(RepositoryCatalog::discover(&self.binding.workspace)?);
         let mut store = LogStore::new(SegmentStore::open_wait(
             &self.binding.chain,
@@ -59,7 +59,7 @@ impl Collector {
             .ok_or_else(|| io::Error::other("collector provider unavailable"))?;
         let discovery = CodexDiscoveryRequest {
             workspace_path: self.binding.workspace.clone(),
-            raw_root: self.binding.sessions.clone(),
+            raw_root,
             selected_paths: paths,
             repositories: &repositories,
         };
@@ -108,12 +108,14 @@ impl Collector {
     }
 }
 
-fn selected_paths(root: &Path, paths: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
+// Cursor keys must use the same canonical root as the selected files, including
+// when the binding crosses a directory alias such as /var on macOS.
+fn selected_paths(root: &Path, paths: &[PathBuf]) -> io::Result<(PathBuf, Vec<PathBuf>)> {
     if paths.len() > 32 {
         return Err(io::Error::other("collector batch exceeds 32 sources"));
     }
     let root = std::fs::canonicalize(root)?;
-    paths
+    let selected = paths
         .iter()
         .map(|path| {
             let path = std::fs::canonicalize(path)?;
@@ -129,7 +131,27 @@ fn selected_paths(root: &Path, paths: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
             }
             Ok(path)
         })
-        .collect()
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok((root, selected))
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn selected_rollouts_share_the_canonical_discovery_root() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let real = dir.path().join("real");
+    let alias = dir.path().join("sessions");
+    std::fs::create_dir(&real)?;
+    std::os::unix::fs::symlink(&real, &alias)?;
+    let file = alias.join("rollout-one.jsonl");
+    std::fs::write(&file, "")?;
+    let (root, files) = selected_paths(&alias, &[file])?;
+    if root != real.canonicalize()? || files != [root.join("rollout-one.jsonl")] {
+        return Err(io::Error::other(
+            "collector paths disagree with cursor root",
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Debug)]

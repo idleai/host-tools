@@ -145,16 +145,14 @@ fn latest(binding: &Binding) -> io::Result<Window> {
 }
 
 fn row(window: &Window, value: u64) -> io::Result<&Row> {
+    let operation = id(value).to_string();
     window
         .rows
         .iter()
         .find(|row| {
             row.address
                 .record()
-                .expect("record destination")
-                .record
-                .operation
-                == id(value).to_string()
+                .is_some_and(|address| address.record.operation == operation)
         })
         .ok_or_else(|| io::Error::other(format!("missing activity {value}")))
 }
