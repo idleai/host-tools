@@ -166,3 +166,42 @@ and cached file observations. Account-scoped sharing channels omit
 `workspace_root` and retain their existing authority. EditChain continues to hold
 recorded work and controller results; runtime state and model authentication stay
 with their runtime/credential owners.
+
+## Private member settings
+
+Use the checkout-bound preferences operation to save one member's choices. The
+authority derives the key from the authenticated contributor and account, the
+canonical worktree, and the branch or detached commit. Advancing a branch keeps
+the settings. A different branch has its own document. The workspace authority
+already binds the repository and chain.
+
+A read with `{"kind":"read"}` returns null before the first save. This example
+creates the private document.
+
+```json
+{
+  "kind": "save",
+  "expected": {"kind": "absent"},
+  "value": {
+    "schema_version": 1,
+    "views": {"mine": {"source": "work", "filter": "assigned", "layout": "list"}},
+    "order": ["mine", "all"],
+    "hidden": ["all"],
+    "groups": {"review": {"types": ["review"]}},
+    "profiles": {"editor": {"model": "local"}},
+    "automations": {"build": "4"}
+  }
+}
+```
+
+A successful save returns the document and its new decimal-string revision.
+Replace the whole document using `"expected":{"kind":"revision","value":"1"}`
+for revision one. On conflict, read again and reconcile before saving. After
+a lost reply, read back the current document before deciding whether to retry.
+An older authority store opens with no private documents.
+
+Only stable IDs and selection criteria belong here. Keep credential values
+and local account bindings in the credential adapter. A stored definition
+grants no access. Resolve each supplied source and check current permissions
+when a view opens. If a source is missing, mark the definition for repair.
+The shared repository snapshot and authored files omit private settings.

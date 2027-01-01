@@ -4,6 +4,7 @@ mod access;
 pub mod adoption;
 mod control;
 mod mutation;
+mod preferences;
 mod presence;
 mod recovery;
 mod repository;
