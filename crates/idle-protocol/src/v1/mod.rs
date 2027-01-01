@@ -5,15 +5,18 @@
 //! clients must not advance a recovery cursor past an undecodable event.
 
 pub mod api;
+pub mod checkout;
 pub mod configuration;
 pub mod control;
 pub mod events;
 pub mod grants;
 pub mod identity;
 pub mod membership;
+pub mod preferences;
 pub mod projections;
 pub mod repository;
 pub mod resources;
+pub mod roster;
 pub mod sessions;
 pub mod standalone;
 pub mod workspace;

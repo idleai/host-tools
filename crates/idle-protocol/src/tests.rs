@@ -424,3 +424,23 @@ fn checked_in_schema_matches_the_public_rust_contracts() {
         "wire schema changed: review compatibility, then run the documented schema exporter"
     );
 }
+
+#[test]
+fn bound_checkout_request_roundtrips() {
+    let _request = fixture::<crate::v1::checkout::BoundRequest>(include_str!(
+        "../tests/fixtures/checkout_request.json"
+    ));
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn checkout_schema_matches_export() {
+    let published: Value =
+        serde_json::from_str(include_str!("../schemas/checkout-v1.json")).expect("valid schema");
+    let actual = serde_json::to_value(schemars::schema_for!(crate::v1::checkout::BoundRequest))
+        .expect("checkout schema");
+    assert_eq!(
+        actual, published,
+        "update the checkout contract with the standalone schema exporter"
+    );
+}

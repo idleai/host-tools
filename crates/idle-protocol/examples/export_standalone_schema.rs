@@ -13,6 +13,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         path,
         serde_json::to_string_pretty(&schemars::schema_for!(RepositoryMessage))?,
     )?;
+    if let Some(checkout) = std::env::args_os().nth(2) {
+        fs::write(
+            checkout,
+            serde_json::to_string_pretty(&schemars::schema_for!(
+                idle_protocol::v1::checkout::BoundRequest
+            ))?,
+        )?;
+    }
     Ok(())
 }
 
