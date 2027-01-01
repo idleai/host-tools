@@ -2,6 +2,7 @@
 
 mod access;
 pub mod adoption;
+mod checkout;
 mod control;
 mod mutation;
 mod preferences;
@@ -27,6 +28,7 @@ use std::{
 use idle_protocol::v1::{
     ApiVersion,
     api::{ApiResult, ErrorCode, Request, Response},
+    checkout::Binding,
     identity::{ContributorId, ContributorIdentity},
     sessions::RuntimeBinding,
     standalone::{ChangeNotice, Mutation, MutationResult, Presence},
@@ -73,6 +75,7 @@ pub struct Authority {
     persisted: Vec<u8>,
     presence: BTreeMap<String, Presence>,
     faulted: bool,
+    windows: BTreeMap<String, Binding>,
     repository: Option<crate::workspace_config::RepositoryFiles>,
 }
 
@@ -121,6 +124,7 @@ impl Authority {
             presence: BTreeMap::new(),
             faulted: false,
             repository: None,
+            windows: BTreeMap::new(),
         })
     }
 
@@ -134,6 +138,15 @@ impl Authority {
         &mut self,
         principal: &Principal,
         request: Request<Mutation>,
+    ) -> Result<Response<MutationResult>> {
+        self.execute_scoped(principal, request, None)
+    }
+
+    fn execute_scoped(
+        &mut self,
+        principal: &Principal,
+        request: Request<Mutation>,
+        binding: Option<&Binding>,
     ) -> Result<Response<MutationResult>> {
         self.healthy()?;
         let now = self.now()?;
@@ -149,7 +162,7 @@ impl Authority {
             {
                 self.refresh_repository()?;
             }
-            self.execute_authenticated(principal, request, now)?
+            self.execute_authenticated(principal, request, now, binding)?
         };
         Ok(Response {
             api_version: ApiVersion::V1,
@@ -175,18 +188,22 @@ impl Authority {
         principal: &Principal,
         request: Request<Mutation>,
         now: u64,
+        binding: Option<&Binding>,
     ) -> Result<ApiResult<MutationResult>> {
+        let checkout_scope = binding.map(checkout::scope_digest).transpose()?;
         if let Some(previous) = self
             .state
             .receipts
             .iter()
             .find(|stored| stored.request.context.key() == request.context.key())
         {
-            return Ok(if previous.request == request {
-                previous.result.clone()
-            } else {
-                ApiResult::Failure(failure(ErrorCode::IdempotencyConflict))
-            });
+            return Ok(
+                if previous.request == request && previous.checkout_scope == checkout_scope {
+                    previous.result.clone()
+                } else {
+                    ApiResult::Failure(failure(ErrorCode::IdempotencyConflict))
+                },
+            );
         }
         if self.state.handoff.is_some() || self.state.runtime_transfer.is_some() {
             return Err(Error::Conflict);
@@ -229,6 +246,7 @@ impl Authority {
         };
         next.clock_floor = now;
         next.receipts.push(StoredResult {
+            checkout_scope,
             request,
             result: result.clone(),
         });
@@ -237,8 +255,9 @@ impl Authority {
             return Ok(ApiResult::Failure(failure(ErrorCode::RateLimited)));
         }
         if let Some(write) = file_write {
-            self.commit_repository(next, bytes, write)?;
+            self.commit_repository(next, bytes, write, binding)?;
         } else {
+            self.verify_checkout(binding)?;
             self.commit_serialized(next, bytes)?;
         }
         Ok(result)

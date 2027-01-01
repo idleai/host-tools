@@ -357,3 +357,62 @@ Only the matching recipient may accept. Acceptance and membership creation
 commit together. Withdrawal or expiry prevents acceptance. The private store
 loads older state with an empty invitation list. Revocation retains historical
 actor IDs and prevents reactivating old grants by adding the same ID again.
+
+## Checkout contract v1
+
+On a private repository connection, check the `checkout` field of `versions`.
+The native service and daemon command dispatcher accept this selection.
+
+```json
+{"kind":"bind_workspace","data":{"window":"left","version":1}}
+```
+
+Use a different window name for each open window. Select again on branch,
+location or account change, including a return to an earlier location.
+The authenticated connection supplies the account. The host resolves the
+canonical Git root, branch or detached commit, logical workspace, authored
+manifest, repository, chain, member revision and configuration digest.
+The window generation changes on every selection. An unborn branch has
+a branch name and a null head. Missing or invalid checkouts fail closed.
+
+Send `{"kind":"bound","data":{"binding":B,"operation":O}}` with the complete
+returned object in place of B. The [wire fixture](../crates/idle-protocol/tests/fixtures/checkout_request.json)
+contains a complete example of the data field. The result echoes the submitted
+binding beside `result`. Keep this private object out of history and logs.
+Compare the full stamp against the originating window before displaying a
+reply. For asynchronous file, profile and activity reads, hold the original
+stamp and send the validate operation on completion. Drop mismatches even
+if the window has since returned to the same commit. Invalidate the previous
+selection locally before dispatching a new one.
+
+| Operation | Data and result |
+| --- | --- |
+| validate | No data. Success returns null for a current binding. |
+| snapshot | Returns the authorized repository snapshot. |
+| configuration | Returns the tracked definitions and their digest. |
+| mutate | Existing conditional request. Preserve the original request key and use request_status to reconcile an uncertain result. |
+| preferences | [Private member settings](workspace-config.md). |
+| roster | Reviewed membership operation described above. |
+| locate | Short branch name. Returns the canonical occupied worktree or null when the branch is available and the checkout clean. Does not run a checkout. |
+| close | Release the current selection. |
+
+A changed checkout or replaced selection returns conflict. An inactive member
+cannot bind. On conflict reload the current checkout and reconcile the saved
+revision before submitting a new edit. Unsupported checkout versions return
+version. There are at most 256 concurrent selections per authority. Restart
+requires fresh selections, while committed settings and invitations persist.
+
+The existing service framing and legacy commands remain available to older
+clients. Clients using this contract must keep checkout-dependent calls bound.
+Window stamps grant no resource or source access. The collector uses its
+own [source identity and registration revision](collection.md) over a trusted
+host channel. Session registration and grants use the same bound mutation
+envelope as shared settings.
+
+The host owns these contracts in idle-protocol and idle-coordination. No new
+package is required. Regenerate the checked-in schema from the repository root.
+
+```sh
+cargo run --locked -p idle-protocol --features schema --example export_standalone_schema -- crates/idle-protocol/schemas/standalone-v1.json crates/idle-protocol/schemas/checkout-v1.json
+cargo test --locked -p idle-host --lib two_windows
+```

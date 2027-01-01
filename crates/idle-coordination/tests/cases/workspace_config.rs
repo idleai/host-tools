@@ -670,3 +670,151 @@ fn workspace_config_save_cannot_exceed_the_readers_projection_limit() -> support
     )?;
     Ok(())
 }
+
+#[test]
+fn workspace_config_two_windows_binding_contract() -> support::TestResult {
+    let command = serde_json::json!({"kind":"bind_workspace","data":{"window":"left","version":1}});
+    let _command: idle_coordination::service::Command = serde_json::from_value(command)?;
+    Ok(())
+}
+
+#[test]
+fn workspace_config_accounts_cannot_replace_or_reuse_another_window() -> support::TestResult {
+    use idle_protocol::v1::{
+        checkout::{BoundRequest, Operation, Selection},
+        identity::Revision,
+        membership::{MembershipCommand, Role},
+        roster::RosterCommand,
+    };
+    let root = tempfile::tempdir()?;
+    git(root.path(), &["init", "-qb", "main"])?;
+    let mut host = open(root.path(), Arc::new(Memory::default()))?;
+    let owner = principal("owner");
+    let reader = principal("reader");
+    let select = |version| Selection {
+        version,
+        window: "same-window-name".into(),
+    };
+    let validate = |binding| BoundRequest {
+        binding,
+        operation: Operation::Validate,
+    };
+    equal!(
+        host.bind_workspace(&owner, select(2)),
+        Err(Error::Version),
+        "unsupported contract"
+    )?;
+    let first = host.bind_workspace(&owner, select(1))?;
+    ensure!(
+        first.head.is_none() && first.branch.as_deref() == Some("main"),
+        "unborn checkout"
+    )?;
+    let _added = host.roster(
+        &owner,
+        RosterCommand::Add {
+            contributor_id: "reader".into(),
+            role: Role::Viewer,
+        },
+    )?;
+    let second = host.bind_workspace(&reader, select(1))?;
+    equal!(
+        host.bound(&reader, validate(first.clone())),
+        Err(Error::Conflict),
+        "foreign response"
+    )?;
+    let _valid = host.bound(&owner, validate(first.clone()))?;
+    let _removed = host.roster(
+        &owner,
+        RosterCommand::Manage(MembershipCommand::RevokeMember {
+            contributor_id: "reader".into(),
+            expected_revision: Revision(1),
+        }),
+    )?;
+    equal!(
+        host.bound(&reader, validate(second)),
+        Err(Error::Forbidden),
+        "removal invalidates open window"
+    )?;
+    let _saved = saved(
+        &mut host,
+        "settings",
+        settings("{}", WriteCondition::Absent),
+    )?;
+    equal!(
+        host.bound(&owner, validate(first)),
+        Err(Error::Conflict),
+        "changed authored configuration"
+    )?;
+    Ok(())
+}
+
+#[test]
+fn workspace_config_bound_save_retries_stay_with_original_checkout() -> support::TestResult {
+    use idle_protocol::v1::checkout::{BoundRequest, Operation, Selection};
+    let root = tempfile::tempdir()?;
+    git(root.path(), &["init", "-qb", "main"])?;
+    git(
+        root.path(),
+        &[
+            "-c",
+            "user.name=Idle",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "base",
+            "--allow-empty",
+        ],
+    )?;
+    let mut host = open(root.path(), Arc::new(Memory::default()))?;
+    let owner = principal("owner");
+    let select = || Selection {
+        window: "writer".into(),
+        version: 1,
+    };
+    let change = request(&owner, "unique", settings("{}", WriteCondition::Absent));
+    let write = |binding| BoundRequest {
+        binding,
+        operation: Operation::Mutate(Box::new(change.clone())),
+    };
+    let first = host.bind_workspace(&owner, select())?;
+    let saved = host.bound(&owner, write(first.clone()))?;
+    ensure!(
+        root.path().join(".idle/workspace/settings.json").exists(),
+        "authored file created"
+    )?;
+    equal!(
+        host.bound(&owner, write(first)),
+        Err(Error::Conflict),
+        "old digest cannot write"
+    )?;
+    let current = host.bind_workspace(&owner, select())?;
+    let retried = host.bound(&owner, write(current.clone()))?;
+    equal!(
+        retried.get("result"),
+        saved.get("result"),
+        "replay durable receipt"
+    )?;
+    git(root.path(), &["checkout", "-qb", "other"])?;
+    let other = host.bind_workspace(
+        &owner,
+        Selection {
+            window: "other".into(),
+            version: 1,
+        },
+    )?;
+    let conflict = host.bound(&owner, write(other))?;
+    let response: idle_protocol::v1::api::Response<MutationResult> =
+        serde_json::from_value(conflict.get("result").ok_or(Error::Invalid)?.clone())?;
+    ensure!(
+        matches!(response.result,ApiResult::Failure(error) if error.code==ErrorCode::IdempotencyConflict),
+        "receipt cannot cross branches"
+    )?;
+    git(root.path(), &["checkout", "-q", "main"])?;
+    equal!(
+        host.bound(&owner, write(current)),
+        Err(Error::Conflict),
+        "other window observed checkout change"
+    )?;
+    Ok(())
+}

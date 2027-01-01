@@ -27,6 +27,8 @@ pub(super) const MAX_DEADLINE_MS: u64 = 86_400_000;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct StoredResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout_scope: Option<String>,
     pub request: Request<Mutation>,
     pub result: ApiResult<MutationResult>,
 }

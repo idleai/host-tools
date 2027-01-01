@@ -185,6 +185,7 @@ impl Authority {
         next: State,
         bytes: Vec<u8>,
         write: FileWrite,
+        binding: Option<&idle_protocol::v1::checkout::Binding>,
     ) -> Result<()> {
         let repository = self.repository.as_ref().ok_or(Error::Invalid)?;
         let _guard = repository.lock()?;
@@ -199,6 +200,7 @@ impl Authority {
         {
             return Err(Error::Conflict);
         }
+        self.verify_checkout(binding)?;
         let journal = PendingWrite {
             previous_hash: blake3::hash(&self.persisted).to_hex().to_string(),
             next: String::from_utf8(bytes.clone()).map_err(|_error| Error::Invalid)?,

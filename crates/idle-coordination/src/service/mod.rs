@@ -44,6 +44,19 @@ pub const SERVICE_VERSION: u16 = 1;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
 pub enum Command {
+    /// Start a fresh window lifetime.
+    BindWorkspace(idle_protocol::v1::checkout::Selection),
+    /// Dispatch only for the exact originating selection.
+    Bound(Box<idle_protocol::v1::checkout::BoundRequest>),
+    /// The authenticated recipient need not already be a member.
+    AcceptWorkspaceInvitation {
+        /// Intended authority.
+        workspace: idle_protocol::v1::identity::WorkspaceId,
+        /// Reviewed invitation.
+        invitation_id: idle_protocol::v1::identity::InvitationId,
+        /// Reviewed version.
+        expected_revision: idle_protocol::v1::identity::Revision,
+    },
     /// Report all compatibility boundaries before opening history sharing.
     Versions,
     /// Read the currently authorized replacement snapshot.
@@ -194,9 +207,23 @@ impl Service {
                 "service": SERVICE_VERSION, "repository_api": 1, "invitation": 1, "saved_sharing": 1,
                 "discovery": crate::invitation::DISCOVERY_PROTOCOL, "engine_peer": editchain_sync::PEER_VERSION,
                 "tunnels_revision": crate::dev_tunnels::SDK_REVISION,
-                "workspace_configuration": 1,
+                "workspace_configuration": 1, "checkout": 1,
                 "runtime_transfer": 1,
             })),
+            Command::BindWorkspace(selection) => {
+                value(&self.authority.bind_workspace(&self.principal, selection)?)
+            }
+            Command::Bound(request) => self.authority.bound(&self.principal, *request),
+            Command::AcceptWorkspaceInvitation {
+                workspace,
+                invitation_id,
+                expected_revision,
+            } => self.authority.accept_workspace_invitation(
+                &self.principal,
+                &workspace,
+                invitation_id,
+                expected_revision,
+            ),
             Command::Snapshot => value(&self.authority.snapshot(&self.principal)?),
             Command::WorkspaceConfiguration => value(self.authority.workspace_configuration()?),
             Command::Mutate(request) => value(&self.authority.execute(&self.principal, *request)?),
