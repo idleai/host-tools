@@ -22,3 +22,8 @@ serde_json = "1"
 
 [lints]
 workspace = true
+
+# EditChain index 0.1.12+ uses random publication IDs. Browser targets
+# require the Web Crypto backend even when only graph reads are selected.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }

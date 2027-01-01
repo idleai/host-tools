@@ -5,3 +5,7 @@
 
 mod layout;
 pub mod live;
+
+// Select the browser backend for the index's transitive dependency.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+use getrandom as _;
