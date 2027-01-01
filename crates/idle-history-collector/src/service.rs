@@ -4,7 +4,8 @@ use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Binding, Collector, ImportCancellation, Mode, Poll, Update};
+use crate::sources::{SourceRequest, Sources};
+use crate::{Binding, Collector, ImportCancellation, Mode, Poll};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +19,7 @@ struct Request {
 enum Action {
     Scan(Scan),
     Poll(Poll),
+    Source(SourceRequest),
 }
 
 #[derive(Deserialize)]
@@ -27,9 +29,9 @@ struct Scan {
 }
 
 #[derive(Serialize)]
-struct Response {
+struct Response<T> {
     id: u64,
-    body: Result<Update, String>,
+    body: Result<T, String>,
 }
 
 /// Serve bounded requests until stdin closes; each response follows durable writes.
@@ -72,6 +74,17 @@ impl Service {
         let response = Response {
             id: request.id,
             body: match request.body {
+                Action::Source(request_body) => {
+                    let binding = &self.collector.binding;
+                    let body = Sources::open(&binding.chain, &binding.workspace)
+                        .and_then(|sources| sources.execute(request_body))
+                        .map_err(|error| error.to_string());
+                    return serde_json::to_vec(&Response {
+                        id: request.id,
+                        body,
+                    })
+                    .map_err(io::Error::other);
+                }
                 Action::Scan(scan) => self.collector.scan(scan.scan),
                 Action::Poll(poll) => self.collector.poll(&poll),
             }

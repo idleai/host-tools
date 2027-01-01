@@ -67,3 +67,41 @@ Active sources retain the append-log contract: replacement, truncation and
 same-size changes trigger recapture. A larger in-place rewrite is validated on
 restart. Source records, record identities and archive formats are unchanged by
 the package move.
+
+## Read-only adapter contract v1
+
+On a private collector channel the trusted host may supply a reviewed source
+registration. The host verifies the caller and account before connecting it.
+Never pass credentials or raw contact lists. The built-in archive scanner uses
+its existing binding independently. A registration creates no execution grants.
+
+```json
+{"id":1,"body":{"kind":"connect","provider":"github","account_ref":"work","locations":["org/repo"],"event_types":["issue"]}}
+```
+
+The successful reply carries `body.Ok` with `source_id`, `revision`, `status`,
+`registration`, `cursor` and `automatic`. Keep the returned ID for the canonical
+checkout, provider and account. Substitute it for SOURCE below. The adapter
+reads the source revision before starting collection and sends that revision
+unchanged at admission. The host serializes scope edits and final admission.
+
+```json
+{"id":2,"body":{"kind":"intake","source_id":"SOURCE","expected":1,"after":null,"cursor":"c1","event":{"native_id":"123","revision":"v1","event_ms":100,"event_type":"issue","location":"org/repo","payload":"original text"}}}
+```
+
+The cursor must match `after`. Retry from the last acknowledged position after
+an interruption. The collector records first arrival independently of event
+time and appends the original to EditChain before advancing the checkpoint.
+A duplicate produces no automatic candidate. Changed contents require a new
+native revision. For a labeled sample use `test` without `after` or `cursor`.
+Only a fresh live observation returns an operation ID in `automatic`. Treat it
+as an input to policy evaluation. A sample never advances a live checkpoint.
+
+For lifecycle changes send `kind`, `source_id` and `expected`. Each successful
+change advances the registration revision. Use `pause`, `resume`, `scope`,
+`disconnect` or `reconnect`. Scope replacement and explicit reconnection both
+require new nonempty `locations` and `event_types`. Disconnection retains the
+checkpoint and past records. A stale resume cannot reactivate it. Read
+`status` with the last expected revision to refresh without mutating state.
+Unsupported actions, stale changes, out-of-scope events and unknown fields
+are refused. Existing chains acquire private source metadata on first use.
