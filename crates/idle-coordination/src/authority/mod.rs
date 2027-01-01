@@ -9,6 +9,7 @@ mod presence;
 mod recovery;
 mod repository;
 mod resources;
+mod roster;
 pub(crate) mod runner;
 pub mod runtime_transfer;
 mod sessions;

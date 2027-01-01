@@ -318,3 +318,42 @@ private recovery state and reports its path; reopen that configuration and issue
 `stop` to finish cleanup. The live test checks the Microsoft transport; durable
 record/blob replication is separately tested through injected transports against
 real Rust and TypeScript engine workers.
+
+## Workspace invitations
+
+The checkout-bound `roster` operation uses the authenticated connection.
+Owner and Admin may list the private roster, add resolved directory members,
+invite verified subjects, resend, withdraw, change roles and remove members.
+The Owner record is protected. Viewer and Editor (wire role `member`) cannot
+manage access. Workspace membership alone grants no execution, session input
+or history transfer. The older owner-only membership write remains available.
+
+Submit one confirmed recipient per operation. Use the identity provider to
+resolve addresses to immutable subjects before submitting. The host never
+matches an address or display name to an authenticated account. These are
+example operation payloads within a bound request.
+
+```json
+{"kind":"roster","data":{"kind":"manage","data":{"kind":"invite","invitation_id":"i1","invitee":{"kind":"external","value":{"issuer":"directory","subject":"person42"}},"role":"member","expires_at":"1893456000000"}}}
+```
+
+```json
+{"kind":"roster","data":{"kind":"resend","data":{"invitation_id":"i1","expected_revision":"1"}}}
+```
+
+An invitation starts at revision "1". Resend advances its revision and
+retains its ID, recipient, role and deadline. A delivery adapter sends the
+confirmed result. The local authority itself does not send email. After a
+lost reply or stale edit, read `{"kind":"roster","data":{"kind":"snapshot"}}`
+and reconcile the returned memberships and invitations before retrying.
+A new recipient uses this separate service command on an authenticated
+connection to the intended workspace.
+
+```json
+{"kind":"accept_workspace_invitation","data":{"workspace":"workspace","invitation_id":"i1","expected_revision":"2"}}
+```
+
+Only the matching recipient may accept. Acceptance and membership creation
+commit together. Withdrawal or expiry prevents acceptance. The private store
+loads older state with an empty invitation list. Revocation retains historical
+actor IDs and prevents reactivating old grants by adding the same ID again.

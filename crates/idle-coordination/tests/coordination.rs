@@ -48,5 +48,9 @@ use {
 };
 
 #[cfg(test)]
+#[path = "cases/roster.rs"]
+mod roster;
+
+#[cfg(test)]
 #[path = "cases/preferences.rs"]
 mod preferences;

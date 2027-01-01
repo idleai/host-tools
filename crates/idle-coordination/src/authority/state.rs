@@ -37,6 +37,8 @@ pub(super) struct State {
     pub owner: ContributorId,
     pub workspace: Record<Workspace>,
     pub memberships: BTreeMap<String, Record<Membership>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub invitations: BTreeMap<String, Record<idle_protocol::v1::membership::Invitation>>,
     pub configuration: BTreeMap<ConfigurationDocument, Record<ConfigurationValue>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub preferences: BTreeMap<String, Record<idle_protocol::v1::preferences::Preferences>>,
@@ -90,6 +92,7 @@ impl State {
                 value: workspace,
             },
             memberships: BTreeMap::from([(owner.0, membership)]),
+            invitations: BTreeMap::new(),
             configuration: BTreeMap::new(),
             preferences: BTreeMap::new(),
             views: BTreeMap::new(),
@@ -123,6 +126,7 @@ impl State {
         self.validate_binding()?;
         self.resource_revisions.validate()?;
         validate_records(&self.memberships, |value| &value.contributor_id.0)?;
+        validate_records(&self.invitations, |value| &value.id.0)?;
         super::preferences::validate_saved(self)?;
         validate_records(&self.views, |value| &value.id)?;
         validate_records(&self.sessions, |value| &value.id.0)?;
