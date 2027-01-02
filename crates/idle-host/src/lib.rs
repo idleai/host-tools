@@ -5,6 +5,7 @@ mod binding;
 mod protocol;
 mod queue;
 mod worker;
+pub mod workspace;
 
 use binding::Open;
 use protocol::{Frame, Kind, MAX_CHANNELS, MAX_FRAME, MAX_OPEN, MAX_QUEUED_BYTES};

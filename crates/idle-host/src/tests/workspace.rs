@@ -2,12 +2,14 @@ use idle_coordination::{
     Error,
     service::{Service, native::Configuration},
 };
-use idle_history_collector::sources::Sources;
 use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 use tokio_util::sync::CancellationToken;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+mod federation;
+mod interleaving;
 
 fn git(root: &Path, args: &[&str]) -> TestResult {
     let out = Command::new("git")
@@ -132,23 +134,6 @@ async fn invitations(service: &mut Service, left: &Value) -> TestResult {
     Ok(())
 }
 
-fn withdraw(base: &Path) -> TestResult {
-    let chain = base.join("chain");
-    std::fs::create_dir_all(&chain)?;
-    let store = Sources::open(&chain, &base.join("checkout"))?;
-    let source=store.execute(serde_json::from_value(json!({"kind":"connect","provider":"github","account_ref":"local","locations":["a","b"],"event_types":["issue"]}))?)?;
-    let pending = serde_json::from_value(
-        json!({"kind":"intake","source_id":source.source_id,"expected":1,"cursor":"1","event":{"location":"a","native_id":"1","event_ms":1,"revision":"1","event_type":"issue","payload":"later"}}),
-    )?;
-    let _change=store.execute(serde_json::from_value(json!({"kind":"scope","source_id":source.source_id,"expected":1,"locations":["b"],"event_types":["issue"]}))?)?;
-    let reopened = Sources::open(&chain, &base.join("checkout"))?;
-    super::check(
-        reopened.execute(pending).is_err(),
-        "withdrawn source rejected",
-    )?;
-    Ok(())
-}
-
 #[tokio::test]
 async fn two_windows_reject_stale_results_and_retain_confirmed_state() -> TestResult {
     let temp = tempfile::tempdir()?;
@@ -172,7 +157,7 @@ async fn two_windows_reject_stale_results_and_retain_confirmed_state() -> TestRe
         "no lost update",
     )?;
     invitations(&mut service, &right).await?;
-    withdraw(base)?;
+    interleaving::withdraw(&mut service, &right).await?;
     drop(service);
     let mut reopened = configuration(base)?.open().await?;
     super::equal(
@@ -181,6 +166,7 @@ async fn two_windows_reject_stale_results_and_retain_confirmed_state() -> TestRe
         "restart retires windows",
     )?;
     let current = bind(&mut reopened, "left").await?;
+    interleaving::verify_retained(&mut reopened, &current).await?;
     let read = call(
         &mut reopened,
         &current,

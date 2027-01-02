@@ -2345,11 +2345,13 @@ dependencies = [
 name = "idle-host"
 version = "0.7.5"
 dependencies = [
+ "editchain-store",
  "idle-coordination",
  "idle-editor-capture",
  "idle-history-collector",
  "idle-history-native",
  "idle-host-io",
+ "idle-protocol",
  "idle-repository",
  "serde",
  "serde_json",
