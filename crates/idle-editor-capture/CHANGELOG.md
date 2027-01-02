@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/idleai/host-tools/compare/idle-editor-capture-v0.7.5...idle-editor-capture-v0.8.0) - 2027-01-02
+
+### Other
+
+- update Cargo.lock dependencies
+
 ## [0.7.4](https://github.com/idleai/host-tools/compare/idle-editor-capture-v0.7.3...idle-editor-capture-v0.7.4) - 2026-12-28
 
 ### Other

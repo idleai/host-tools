@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/idleai/host-tools/compare/idle-history-collector-v0.7.5...idle-history-collector-v0.8.0) - 2027-01-02
+
+### Other
+
+- Bind member calls to the verified provider and audit workspace decisions
+- Recover scoped source registrations and recheck membership before intake
+- Admit read-only source observations with durable scope and checkpoint checks
+
 ## [0.7.4](https://github.com/idleai/host-tools/compare/idle-history-collector-v0.7.3...idle-history-collector-v0.7.4) - 2026-12-28
 
 ### Other

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/idleai/host-tools/compare/idle-host-v0.7.5...idle-host-v0.8.0) - 2027-01-02
+
+### Other
+
+- Revalidate delayed profile and activity reads against the destination window
+- Scope workspace windows to verified logins and persist host-approved links and dispatch records
+- Bind member calls to the verified provider and audit workspace decisions
+- Admit events under current workspace authority and test federated sign-in and concurrent worktrees
+- Verify checkout lifetimes and support federated recipients, role edits and durable settings retries
+- Exercise two window selections, revocation and restart against a real Git repository
+- Bind local authority calls, late replies and retry receipts to a verified checkout
+
 ## [0.7.3](https://github.com/idleai/host-tools/compare/idle-host-v0.7.2...idle-host-v0.7.3) - 2026-12-28
 
 ### Other

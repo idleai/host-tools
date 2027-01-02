@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/idleai/host-tools/compare/idle-protocol-v0.7.5...idle-protocol-v0.8.0) - 2027-01-02
+
+### Other
+
+- Bind member calls to the verified provider and audit workspace decisions
+- Verify checkout lifetimes and support federated recipients, role edits and durable settings retries
+- Define typed checkout, private settings and roster contracts with a versioned schema
+
 ## [0.2.0](https://github.com/idleai/host-tools/compare/idle-protocol-v0.1.5...idle-protocol-v0.2.0) - 2026-10-08
 
 ### Other

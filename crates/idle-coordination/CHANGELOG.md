@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/idleai/host-tools/compare/idle-coordination-v0.7.5...idle-coordination-v0.8.0) - 2027-01-02
+
+### Other
+
+- Scope workspace windows to verified logins and persist host-approved links and dispatch records
+- Bind member calls to the verified provider and audit workspace decisions
+- Verify checkout lifetimes and support federated recipients, role edits and durable settings retries
+- Bind local authority calls, late replies and retry receipts to a verified checkout
+- Apply workspace membership and invitation revisions through the authority
+- Persist conditional member settings separately from authored files
+
 ## [0.7.3](https://github.com/idleai/host-tools/compare/idle-coordination-v0.7.2...idle-coordination-v0.7.3) - 2026-12-28
 
 ### Other

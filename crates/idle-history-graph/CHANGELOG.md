@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/idleai/host-tools/compare/idle-history-graph-v0.7.5...idle-history-graph-v0.8.0) - 2027-01-02
+
+### Other
+
+- Enable Web Crypto on wasm32 for EditChain publication IDs
+
 ## [0.6.3](https://github.com/idleai/host-tools/compare/idle-history-graph-v0.6.2...idle-history-graph-v0.6.3) - 2026-11-01
 
 ### Other
