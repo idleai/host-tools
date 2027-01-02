@@ -74,12 +74,38 @@ locations and event types. Local owners use `Caller::Local` with the same
 policy requirement. Both paths validate the original binding before
 admission. Membership never implies an execution grant.
 
-The member audit event covers dispatch. For source intake that means
-validation of the binding. Record the host policy decision and collector
-result separately. A returned receipt can represent an earlier write.
+Source intake reports binding validation and then a separate source outcome
+for policy denial, collector refusal or return. A returned receipt can represent an earlier write.
 Use the receipt to determine committed state.
 
 [Integration tests](../crates/idle-host/src/tests/workspace/federation.rs)
 use deterministic providers. They exercise the recipient path, overlapping
 subject names, role edits, retries and expiry. A deployment must separately
 verify its provider library and directory against its actual tenant.
+
+## Native pilot lifecycle
+
+Use `Provider::entra(tenant, client)` with managed configuration for public
+cloud Entra v2. A separate tenant/client realm isolates pairwise subjects.
+The platform library validates the actual login. Pass its verified subject
+and registration to `MemberSession::start` with the configured provider.
+The returned login implements `IdentityProvider`. Reuse the login across the
+windows for that workspace. Only a fresh verification of the same account can
+renew a live session. Call `end` on logout, removal or switching accounts.
+A new login cannot use the previous bindings even if the subject is unchanged.
+Expiry is checked on the authority clock. A tenant change can take time to
+reach a device. Set a local deadline and measure the actual delay separately.
+
+Open `AccountDirectory` once in an owner-only directory outside all checkouts.
+Only the trusted operator calls `approve` or `unlink`. Reassignment requires
+unlinking first. The authority must still admit the member or accept an
+invitation. Repeating the same approval does not change the member role.
+Shared workspace data, local preferences and IdP groups cannot edit links.
+
+Use `Journal::open` with a second private directory on Unix. The worker
+retains eight 1 MiB segments, timestamps dispatch outcomes and hashes host
+IDs. The queue admits 256 waiting events. Monitor `dropped_full`, `rejected`,
+`failed` and `incomplete_tails`. Call `close` off the writer thread to drain
+and report loss. A process crash can lose queued events. This is best-effort
+post-dispatch auditing. A policy requiring durable audit before a write needs
+a separate transactional check before deployment.

@@ -474,3 +474,91 @@ async fn changed_directory_link_prevents_binding_after_resolution() -> TestResul
     let _fresh = login.connection().call(&mut service, select()).await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn entra_login_retires_both_windows_without_changing_the_local_owner() -> TestResult {
+    use idle_coordination::service::identity::{AccountDirectory, Journal, MemberSession};
+    use idle_protocol::v1::checkout::{BoundRequest, Operation};
+    let (root, mut service) = open_service().await?;
+    let owner = bind(&mut service, "owner").await?;
+    let registration = Provider::entra(
+        "bbbbbbbb-1111-4111-8111-111111111111",
+        "cccccccc-2222-4222-8222-222222222222",
+    )?;
+    let mut login = Login::new(Protocol::Oidc);
+    login.provider.clone_from(&registration);
+    login.verified.clone_from(&registration);
+    let workspace = WorkspaceId::from("workspace");
+    let accounts = AccountDirectory::open(&root.path().join("directory"))?;
+    let journal = Journal::open(&root.path().join("journal"))?;
+    let verified = || login.verified_subject(&workspace);
+    let mut session = MemberSession::start(&service, registration.clone(), verified()?)?;
+    let left = select();
+    let right = Command::BindWorkspace(Selection {
+        version: 1,
+        window: "right".into(),
+    });
+    let mut wrong_client = verified()?;
+    wrong_client.provider.audience = "wrong".into();
+    check(
+        matches!(
+            MemberSession::start(&service, registration.clone(), wrong_client),
+            Err(Error::Forbidden)
+        ),
+        "wrong application",
+    )?;
+    let _membership = enroll(&mut service, &owner, &login).await?;
+    equal(
+        &Connection::new(&session, &accounts, &journal)
+            .call(&mut service, left.clone())
+            .await,
+        &Err(Error::Forbidden),
+        "no implicit link",
+    )?;
+    let account = registration.identity(&login.subject)?;
+    let member = ContributorId::from("guest");
+    accounts.approve(&workspace, &account, &member)?;
+    let first = Connection::new(&session, &accounts, &journal);
+    let validate = |reply| -> TestResult<Command> {
+        Ok(Command::Bound(Box::new(BoundRequest {
+            binding: serde_json::from_value(reply)?,
+            operation: Operation::Validate,
+        })))
+    };
+    let a = validate(first.call(&mut service, left.clone()).await?)?;
+    let b = validate(first.call(&mut service, right).await?)?;
+    session.renew(&mut service, verified()?)?;
+    let _valid = Connection::new(&session, &accounts, &journal)
+        .call(&mut service, a.clone())
+        .await?;
+    let next = MemberSession::start(&service, registration.clone(), verified()?)?;
+    let replacement = Connection::new(&next, &accounts, &journal);
+    equal(
+        &replacement.call(&mut service, b.clone()).await,
+        &Err(Error::Conflict),
+        "independent login cannot reuse another window",
+    )?;
+    session.end(&mut service);
+    equal(
+        &session.renew(&mut service, verified()?),
+        &Err(Error::Expired),
+        "logout cannot be renewed",
+    )?;
+    for old in [a, b] {
+        equal(
+            &replacement.call(&mut service, old).await,
+            &Err(Error::Conflict),
+            "both windows retired",
+        )?;
+    }
+    let current = validate(replacement.call(&mut service, left).await?)?;
+    accounts.unlink(&workspace, &account, &member)?;
+    equal(
+        &replacement.call(&mut service, current).await,
+        &Err(Error::Forbidden),
+        "directory unlink stops work",
+    )?;
+    let _owner = call(&mut service, &owner, json!({"kind":"validate"})).await?;
+    journal.close()?;
+    Ok(())
+}

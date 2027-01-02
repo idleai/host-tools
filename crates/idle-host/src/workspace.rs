@@ -3,7 +3,10 @@
 
 use idle_coordination::{
     Error,
-    service::{Command, Service, identity::Connection},
+    service::{
+        Command, Service,
+        identity::{Connection, Outcome},
+    },
 };
 use idle_history_collector::sources::{
     SourceContext, SourceError, SourceRequest, Sources, VersionedReply, VersionedRequest,
@@ -64,6 +67,9 @@ impl Caller<'_> {
         }
         .map_err(IntakeError::Authority)?;
         if !authorized(binding, &request.request) {
+            if let Self::Member(connection) = self {
+                connection.record_source(binding, Outcome::Refused(Error::Forbidden));
+            }
             return Err(IntakeError::Authority(Error::Forbidden));
         }
         let account = &binding.contributor;
@@ -75,7 +81,17 @@ impl Caller<'_> {
             subject: account.authenticated_as.subject.clone(),
             membership_revision: binding.membership_revision.0,
         };
-        Sources::execute_versioned(&service.engine.chain, &context, request)
-            .map_err(IntakeError::Source)
+        let result = Sources::execute_versioned(&service.engine.chain, &context, request);
+        if let Self::Member(connection) = self {
+            connection.record_source(
+                binding,
+                if result.is_ok() {
+                    Outcome::Returned
+                } else {
+                    Outcome::SourceRefused
+                },
+            );
+        }
+        result.map_err(IntakeError::Source)
     }
 }

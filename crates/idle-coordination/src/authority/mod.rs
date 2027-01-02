@@ -77,7 +77,7 @@ pub struct Authority {
     persisted: Vec<u8>,
     presence: BTreeMap<String, Presence>,
     faulted: bool,
-    windows: BTreeMap<String, Binding>,
+    windows: BTreeMap<String, (Binding, Option<uuid::Uuid>)>,
     repository: Option<crate::workspace_config::RepositoryFiles>,
 }
 

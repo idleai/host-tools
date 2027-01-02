@@ -1,10 +1,12 @@
 //! Fixed, payload-free audit events for the embedding application.
+mod journal;
 use super::{Command, DispatchReply, Result};
 use crate::Error;
 use idle_protocol::v1::{
     checkout::Operation,
     identity::{ContributorId, WorkspaceId},
 };
+pub use journal::Journal;
 
 /// Class of operation requested on a member connection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -21,6 +23,8 @@ pub enum OperationKind {
     Acceptance,
     /// A conditional workspace mutation.
     Mutation,
+    /// Host authorization and collector outcome after checkout validation.
+    Source,
     /// Outside the member command set.
     Unsupported,
 }
@@ -59,6 +63,8 @@ pub enum Outcome {
     Returned,
     /// The workspace mutation returned a typed domain refusal.
     MutationRefused,
+    /// The collector could not admit a request after the host allowed it.
+    SourceRefused,
     /// The adapter or service refused or failed the operation.
     Refused(Error),
     /// The future was dropped before a response was delivered.

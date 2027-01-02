@@ -149,13 +149,15 @@ impl Authority {
         principal: &Principal,
         selection: Selection,
     ) -> Result<Binding> {
-        self.bind_checked(principal, selection, |_| Ok(())).await
+        self.bind_checked(principal, selection, None, |_| Ok(()))
+            .await
     }
 
     pub(crate) async fn bind_checked(
         &mut self,
         principal: &Principal,
         selection: Selection,
+        lifetime: Option<uuid::Uuid>,
         recheck: impl FnOnce(&Self) -> Result<()>,
     ) -> Result<Binding> {
         if selection.version != 1 {
@@ -174,8 +176,13 @@ impl Authority {
         ))
         .await?;
         recheck(self)?;
-        let _previous = self.windows.insert(key, binding.clone());
+        let _previous = self.windows.insert(key, (binding.clone(), lifetime));
         Ok(binding)
+    }
+
+    pub(crate) fn retire_login(&mut self, lifetime: uuid::Uuid) {
+        self.windows
+            .retain(|_, (_, current)| *current != Some(lifetime));
     }
 
     async fn observe_checkout(&mut self, root: &Path) -> Result<(Option<String>, Option<String>)> {
@@ -199,14 +206,14 @@ impl Authority {
         };
         // Each authority owns one checkout. Retire stale windows before the next
         // await, but leave matching windows alone if a read is cancelled.
-        self.windows.retain(|_, prior| prior.branch == branch);
+        self.windows.retain(|_, (prior, _)| prior.branch == branch);
         let head = optional_git(
             root,
             &["rev-parse", "--quiet", "--verify", "HEAD^{commit}"],
             VALUE_LIMIT,
         )
         .await?;
-        self.windows.retain(|_, prior| prior.head == head);
+        self.windows.retain(|_, (prior, _)| prior.head == head);
         if head.is_none() {
             let name = reference.ok_or(Error::Invalid)?;
             if optional_git(
@@ -293,7 +300,7 @@ impl Authority {
         principal: &Principal,
         request: BoundRequest,
     ) -> Result<Value> {
-        self.bound_checked(principal, request, |_| Ok(()))
+        self.bound_checked(principal, request, None, |_| Ok(()))
             .await
             .map(DispatchReply::into_value)
     }
@@ -302,15 +309,17 @@ impl Authority {
         &mut self,
         principal: &Principal,
         request: BoundRequest,
+        lifetime: Option<uuid::Uuid>,
         recheck: impl Fn(&Self) -> Result<()>,
     ) -> Result<DispatchReply> {
-        within_deadline(self.dispatch_bound(principal, request, recheck)).await
+        within_deadline(self.dispatch_bound(principal, request, lifetime, recheck)).await
     }
 
     async fn dispatch_bound(
         &mut self,
         principal: &Principal,
         request: BoundRequest,
+        lifetime: Option<uuid::Uuid>,
         recheck: impl Fn(&Self) -> Result<()>,
     ) -> Result<DispatchReply> {
         let BoundRequest { binding, operation } = request;
@@ -318,7 +327,11 @@ impl Authority {
             return Err(Error::Version);
         }
         let key = serde_json::to_string(&(&principal.contributor, &binding.window))?;
-        if binding.contributor != principal.contributor || self.windows.get(&key) != Some(&binding)
+        if binding.contributor != principal.contributor
+            || !self
+                .windows
+                .get(&key)
+                .is_some_and(|(known, login)| known == &binding && *login == lifetime)
         {
             return Err(Error::Conflict);
         }

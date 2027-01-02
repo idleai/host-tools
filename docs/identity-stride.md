@@ -56,7 +56,7 @@ operation that follows.
   on the connection. Configure a separate realm wherever subject namespaces
   differ. Existing qualified account keys remain stable.
 - **Host operator** — Exercise audit delivery, overload, restart and retention.
-  Record source authorization and collector outcomes separately from the
+  Monitor source authorization and collector outcomes separately from the
   member checkout check. Confirm that the host protects its clock, directory,
   local owner entry points and stored data. Define how to handle audit
   service outages before deployment.

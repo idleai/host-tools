@@ -3,16 +3,20 @@
 //! Credentials, assertions, provider groups and role claims stay outside commands.
 
 mod audit;
+mod directory;
+mod session;
 use super::{Command, Service};
 use crate::{
     Error, Result,
     authority::{Authority, DispatchReply, Principal, validation},
 };
-pub use audit::{AuditEvent, AuditSink, OperationKind, Outcome};
+pub use audit::{AuditEvent, AuditSink, Journal, OperationKind, Outcome};
+pub use directory::AccountDirectory;
 use idle_protocol::v1::identity::{
     ContributorId, ContributorIdentity, ExternalIdentity, Timestamp, WorkspaceId,
 };
 use serde_json::Value;
+pub use session::MemberSession;
 
 /// Authentication protocol selected by the embedding host.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -117,6 +121,11 @@ impl std::fmt::Debug for VerifiedSubject {
 /// The adapter belongs to the trusted host and is tied to one connection.
 /// Never select an adapter or authenticate a caller from a command body.
 pub trait IdentityProvider: Send + Sync {
+    /// Opaque host lifetime for a login. Stateless integrations may omit it.
+    fn lifetime(&self) -> Option<uuid::Uuid> {
+        None
+    }
+
     /// Pinned provider configuration for this connection.
     fn provider(&self) -> &Provider;
 
@@ -195,6 +204,17 @@ impl<'a> Connection<'a> {
         })
     }
 
+    /// Report the host's actual intake decision after validating the original
+    /// binding. This event is separate from the workspace checkout decision.
+    pub fn record_source(&self, binding: &idle_protocol::v1::checkout::Binding, outcome: Outcome) {
+        self.audit.record(AuditEvent {
+            workspace: &binding.workspace,
+            actor: Some(&binding.contributor.contributor_id),
+            operation: OperationKind::Source,
+            outcome,
+        });
+    }
+
     /// Run a workspace command on the existing writer, including pre-membership
     /// acceptance. Owner-only process and peer controls are unavailable here.
     ///
@@ -229,13 +249,15 @@ impl<'a> Connection<'a> {
         if let Command::BindWorkspace(selection) = command {
             return super::value(
                 &authority
-                    .bind_checked(principal, selection, recheck)
+                    .bind_checked(principal, selection, self.provider.lifetime(), recheck)
                     .await?,
             )
             .map(DispatchReply::Returned);
         }
         if let Command::Bound(request) = command {
-            return authority.bound_checked(principal, *request, recheck).await;
+            return authority
+                .bound_checked(principal, *request, self.provider.lifetime(), recheck)
+                .await;
         }
         if let Command::AcceptReviewedInvitation(request) = command {
             return authority
