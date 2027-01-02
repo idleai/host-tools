@@ -15,6 +15,7 @@ categories = ["development-tools"]
 workspace = true
 
 [dependencies]
+idle-host-io = { registry = "idle-host-tools", version = "0.7.5", path = "../idle-host-io", features = ["git"] }
 idle-history = { registry = "idle-host-tools", version = "0.7.5", path = "../idle-history" }
 idle-protocol = { registry = "idle-host-tools", version = "0.7.5", path = "../idle-protocol" }
 editchain-sync = { registry = "idle-editchain", version = ">=0.1.0, <1.0.0" }

@@ -42,6 +42,9 @@ pub struct RepositoryFiles {
 }
 
 impl RepositoryFiles {
+    pub(crate) fn root(&self) -> Result<&Path> {
+        self.directory.ancestors().nth(2).ok_or(Error::Invalid)
+    }
     /// Bind the `.idle/workspace` directory of one existing checkout.
     ///
     /// # Errors

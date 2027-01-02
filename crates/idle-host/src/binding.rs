@@ -37,7 +37,11 @@ impl Open {
             Binding::Repository(binding) => binding.root == self.workspace,
             Binding::History(binding) => binding.chain_directory.is_absolute(),
             Binding::Coordination(binding) => {
-                binding.state_directory.is_absolute()
+                binding
+                    .workspace_root
+                    .as_ref()
+                    .is_none_or(|root| root == &self.workspace)
+                    && binding.state_directory.is_absolute()
                     && binding.chain_directory.is_absolute()
                     && binding.device_directory.is_absolute()
             }

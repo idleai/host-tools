@@ -1138,8 +1138,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 6.0.0",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2209,6 +2211,7 @@ dependencies = [
  "editchain-store",
  "editchain-sync",
  "idle-history",
+ "idle-host-io",
  "idle-protocol",
  "reqwest",
  "russh",
@@ -2273,6 +2276,7 @@ version = "0.7.5"
 dependencies = [
  "editchain-core",
  "editchain-index",
+ "getrandom 0.4.3",
  "idle-history",
  "serde",
  "serde_json",
@@ -2341,11 +2345,13 @@ dependencies = [
 name = "idle-host"
 version = "0.7.5"
 dependencies = [
+ "editchain-store",
  "idle-coordination",
  "idle-editor-capture",
  "idle-history-collector",
  "idle-history-native",
  "idle-host-io",
+ "idle-protocol",
  "idle-repository",
  "serde",
  "serde_json",

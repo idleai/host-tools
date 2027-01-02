@@ -1,0 +1,2223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BoundRequest",
+  "description": "Submit the original stamp unchanged with each operation.",
+  "type": "object",
+  "properties": {
+    "binding": {
+      "description": "Previously resolved checkout.",
+      "$ref": "#/$defs/Binding"
+    },
+    "operation": {
+      "description": "Requested action.",
+      "$ref": "#/$defs/Operation"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "binding",
+    "operation"
+  ],
+  "$defs": {
+    "ApiVersion": {
+      "description": "Required protocol discriminator, independent of the Cargo package version.",
+      "oneOf": [
+        {
+          "description": "The v1 JSON representation.",
+          "type": "string",
+          "const": "1"
+        }
+      ]
+    },
+    "Availability": {
+      "description": "Observed reachability, not permission to use a resource.",
+      "oneOf": [
+        {
+          "description": "No recent authoritative observation.",
+          "type": "string",
+          "const": "unknown"
+        },
+        {
+          "description": "Recently reported healthy.",
+          "type": "string",
+          "const": "available"
+        },
+        {
+          "description": "Temporarily unreachable; identities and running sessions remain intact.",
+          "type": "string",
+          "const": "unavailable"
+        }
+      ]
+    },
+    "Binding": {
+      "description": "A private response correlation stamp. Never grants access.",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "description": "Short local branch name, absent at detached HEAD.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "chain": {
+          "description": "Logical history identity.",
+          "$ref": "#/$defs/ChainRef"
+        },
+        "configuration_revision": {
+          "description": "Confirmed authored files digest.",
+          "type": "string"
+        },
+        "contributor": {
+          "description": "Authenticated account and member.",
+          "$ref": "#/$defs/ContributorIdentity"
+        },
+        "generation": {
+          "description": "Unique for each selection, including returns to the same location.",
+          "type": "string"
+        },
+        "head": {
+          "description": "Exact commit, absent only on an unborn branch.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "manifest": {
+          "description": "Authored manifest identity, reusable across clones.",
+          "$ref": "#/$defs/WorkspaceId"
+        },
+        "membership_revision": {
+          "description": "Current member record.",
+          "$ref": "#/$defs/Revision"
+        },
+        "repository": {
+          "description": "Repository attachment.",
+          "$ref": "#/$defs/RepositoryId"
+        },
+        "version": {
+          "description": "Checkout contract version.",
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "window": {
+          "description": "Owning window.",
+          "type": "string"
+        },
+        "workspace": {
+          "description": "Logical authority.",
+          "$ref": "#/$defs/WorkspaceId"
+        },
+        "worktree": {
+          "description": "Canonical local checkout path.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "window",
+        "generation",
+        "workspace",
+        "manifest",
+        "repository",
+        "chain",
+        "contributor",
+        "membership_revision",
+        "configuration_revision",
+        "worktree"
+      ]
+    },
+    "ChainRef": {
+      "description": "Opaque engine-issued logical chain reference; not a storage URL or workspace ID.",
+      "type": "string"
+    },
+    "Change": {
+      "description": "Proposed metadata change; the provider assigns the resulting revision.",
+      "type": "object",
+      "properties": {
+        "expected": {
+          "description": "Concurrency precondition checked atomically with the write.",
+          "$ref": "#/$defs/WriteCondition"
+        },
+        "value": {
+          "description": "Proposed value, subject to authorization and domain validation.",
+          "$ref": "#/$defs/Workspace"
+        }
+      },
+      "required": [
+        "expected",
+        "value"
+      ]
+    },
+    "Change2": {
+      "description": "Proposed metadata change; the provider assigns the resulting revision.",
+      "type": "object",
+      "properties": {
+        "expected": {
+          "description": "Concurrency precondition checked atomically with the write.",
+          "$ref": "#/$defs/WriteCondition"
+        },
+        "value": {
+          "description": "Proposed value, subject to authorization and domain validation.",
+          "$ref": "#/$defs/ConfigurationValue"
+        }
+      },
+      "required": [
+        "expected",
+        "value"
+      ]
+    },
+    "Change3": {
+      "description": "Proposed metadata change; the provider assigns the resulting revision.",
+      "type": "object",
+      "properties": {
+        "expected": {
+          "description": "Concurrency precondition checked atomically with the write.",
+          "$ref": "#/$defs/WriteCondition"
+        },
+        "value": {
+          "description": "Proposed value, subject to authorization and domain validation.",
+          "$ref": "#/$defs/ViewDefinition"
+        }
+      },
+      "required": [
+        "expected",
+        "value"
+      ]
+    },
+    "Change4": {
+      "description": "Proposed metadata change; the provider assigns the resulting revision.",
+      "type": "object",
+      "properties": {
+        "expected": {
+          "description": "Concurrency precondition checked atomically with the write.",
+          "$ref": "#/$defs/WriteCondition"
+        },
+        "value": {
+          "description": "Proposed value, subject to authorization and domain validation.",
+          "$ref": "#/$defs/Session"
+        }
+      },
+      "required": [
+        "expected",
+        "value"
+      ]
+    },
+    "Change5": {
+      "description": "Proposed metadata change; the provider assigns the resulting revision.",
+      "type": "object",
+      "properties": {
+        "expected": {
+          "description": "Concurrency precondition checked atomically with the write.",
+          "$ref": "#/$defs/WriteCondition"
+        },
+        "value": {
+          "description": "Proposed value, subject to authorization and domain validation.",
+          "$ref": "#/$defs/ComputeHost"
+        }
+      },
+      "required": [
+        "expected",
+        "value"
+      ]
+    },
+    "Change6": {
+      "description": "Proposed metadata change; the provider assigns the resulting revision.",
+      "type": "object",
+      "properties": {
+        "expected": {
+          "description": "Concurrency precondition checked atomically with the write.",
+          "$ref": "#/$defs/WriteCondition"
+        },
+        "value": {
+          "description": "Proposed value, subject to authorization and domain validation.",
+          "$ref": "#/$defs/ModelProvider"
+        }
+      },
+      "required": [
+        "expected",
+        "value"
+      ]
+    },
+    "Change7": {
+      "description": "Proposed metadata change; the provider assigns the resulting revision.",
+      "type": "object",
+      "properties": {
+        "expected": {
+          "description": "Concurrency precondition checked atomically with the write.",
+          "$ref": "#/$defs/WriteCondition"
+        },
+        "value": {
+          "description": "Proposed value, subject to authorization and domain validation.",
+          "$ref": "#/$defs/Membership"
+        }
+      },
+      "required": [
+        "expected",
+        "value"
+      ]
+    },
+    "ComputeHost": {
+      "description": "A host's publication in this workspace; other workspaces need separate bindings.",
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "description": "Advertised capabilities.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostCapability"
+          }
+        },
+        "health": {
+          "description": "Observed availability.",
+          "$ref": "#/$defs/Health"
+        },
+        "id": {
+          "description": "Reusable host identity.",
+          "$ref": "#/$defs/HostId"
+        },
+        "name": {
+          "description": "Display label.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "Owner/provisioning contributor, distinct from connected users.",
+          "$ref": "#/$defs/ContributorId"
+        },
+        "routes": {
+          "description": "Authorized discovery references.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConnectionRoute"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "owner",
+        "name",
+        "capabilities",
+        "health",
+        "routes"
+      ]
+    },
+    "ComputePermission": {
+      "description": "Host permission checked by Evo at the corresponding execution boundary.",
+      "oneOf": [
+        {
+          "description": "Establish a host connection without permission to execute operations.",
+          "type": "string",
+          "const": "connect"
+        },
+        {
+          "description": "Read files within the runtime's permitted sandbox.",
+          "type": "string",
+          "const": "read_files"
+        },
+        {
+          "description": "Write files within the runtime's permitted sandbox.",
+          "type": "string",
+          "const": "write_files"
+        },
+        {
+          "description": "Start or control permitted processes.",
+          "type": "string",
+          "const": "execute"
+        },
+        {
+          "description": "Install and serve local models on the host.",
+          "type": "string",
+          "const": "manage_models"
+        }
+      ]
+    },
+    "ConfigurationDocument": {
+      "description": "Independent settings and agent-rules revision scopes.",
+      "oneOf": [
+        {
+          "description": "General repository/workspace settings.",
+          "type": "string",
+          "const": "Settings"
+        },
+        {
+          "description": "Rules interpreted and enforced by Evo.",
+          "type": "string",
+          "const": "AgentRules"
+        }
+      ]
+    },
+    "ConfigurationValue": {
+      "description": "Complete configuration text, retaining fields unknown to a client.",
+      "type": "object",
+      "properties": {
+        "json": {
+          "description": "Exact JSON text; coordination never interprets runtime policy fields.",
+          "type": "string"
+        },
+        "schema_version": {
+          "description": "Document format; version one contains a JSON object.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "schema_version",
+        "json"
+      ]
+    },
+    "ConfigurationWrite": {
+      "description": "Provider-neutral body already emitted by the f27 configuration adapter.",
+      "type": "object",
+      "properties": {
+        "change": {
+          "description": "Explicit create-if-absent or revision precondition.",
+          "$ref": "#/$defs/Change2"
+        },
+        "document": {
+          "description": "Independent revision scope.",
+          "$ref": "#/$defs/ConfigurationDocument"
+        }
+      },
+      "required": [
+        "document",
+        "change"
+      ]
+    },
+    "ConnectionRoute": {
+      "description": "Discovery reference resolved through an authenticated transport adapter.\n\nThis carries neither credentials nor a cloud-specific tunnel/relay type.",
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "description": "Adapter protocol identifier, negotiated by consumers.",
+          "type": "string"
+        },
+        "reference": {
+          "description": "Opaque, non-secret lookup reference; not a bearer capability.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "protocol",
+        "reference"
+      ]
+    },
+    "ContributorId": {
+      "description": "Actual human or service contributor; distinct from a session or host owner.",
+      "type": "string"
+    },
+    "ContributorIdentity": {
+      "description": "Attribution resolved by an authenticated adapter, not proof of authentication.\n\nA receiving authority MUST verify these fields against the authenticated\nconnection. Forwarders preserve the contributor instead of substituting the\nsession owner, host owner or relay's service identity.",
+      "type": "object",
+      "properties": {
+        "authenticated_as": {
+          "description": "Verified identity used for this submission; no token material.",
+          "$ref": "#/$defs/ExternalIdentity"
+        },
+        "contributor_id": {
+          "description": "Contributor to whom this request is attributed.",
+          "$ref": "#/$defs/ContributorId"
+        }
+      },
+      "required": [
+        "contributor_id",
+        "authenticated_as"
+      ]
+    },
+    "ControlCommand": {
+      "description": "Atomic ownership mutations; all are retried with the original request key.",
+      "oneOf": [
+        {
+          "description": "Acquire only if no unexpired lease exists and the watermark still matches.",
+          "type": "object",
+          "properties": {
+            "expected_epoch": {
+              "description": "Last observed epoch; a successful acquisition assigns a strictly greater one.",
+              "$ref": "#/$defs/ControlEpoch"
+            },
+            "holder": {
+              "description": "Proposed authenticated runtime holder.",
+              "$ref": "#/$defs/ControlHolder"
+            },
+            "kind": {
+              "type": "string",
+              "const": "acquire"
+            },
+            "lease_duration_ms": {
+              "description": "Requested positive lease duration, bounded by provider policy.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "kind",
+            "holder",
+            "expected_epoch",
+            "lease_duration_ms"
+          ]
+        },
+        {
+          "description": "Extend the current unexpired lease without changing its epoch.",
+          "type": "object",
+          "properties": {
+            "fence": {
+              "description": "Exact current ownership; stale holders cannot renew.",
+              "$ref": "#/$defs/ControlFence"
+            },
+            "kind": {
+              "type": "string",
+              "const": "renew"
+            },
+            "lease_duration_ms": {
+              "description": "Requested positive extension, bounded by provider policy.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "kind",
+            "fence",
+            "lease_duration_ms"
+          ]
+        },
+        {
+          "description": "Release only the matching current owner; retain the epoch high watermark.",
+          "type": "object",
+          "properties": {
+            "fence": {
+              "description": "Ownership being released.",
+              "$ref": "#/$defs/ControlFence"
+            },
+            "kind": {
+              "type": "string",
+              "const": "release"
+            }
+          },
+          "required": [
+            "kind",
+            "fence"
+          ]
+        }
+      ]
+    },
+    "ControlEpoch": {
+      "description": "Monotonic fencing epoch; zero means ownership has never been assigned.",
+      "type": "string",
+      "not": {
+        "pattern": "[^0-9]"
+      },
+      "pattern": "^(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]|1844674407370955161[0-4]|18446744073709551615)$"
+    },
+    "ControlFence": {
+      "description": "Fencing identity carried on every Control action and Control state write.\n\nNot a bearer credential. Authorities must authenticate the holder and validate\ncurrent ownership at execution/append time, including on open connections.",
+      "type": "object",
+      "properties": {
+        "epoch": {
+          "description": "Current ownership epoch, greater than zero.",
+          "$ref": "#/$defs/ControlEpoch"
+        },
+        "holder": {
+          "description": "Exact owner of this epoch.",
+          "$ref": "#/$defs/ControlHolder"
+        },
+        "workspace_id": {
+          "description": "Exact workspace being controlled.",
+          "$ref": "#/$defs/WorkspaceId"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "epoch",
+        "holder"
+      ]
+    },
+    "ControlHolder": {
+      "description": "Exact runtime authorized to act as the workspace's Control runtime.",
+      "type": "object",
+      "properties": {
+        "host_id": {
+          "description": "Host running Control.",
+          "$ref": "#/$defs/HostId"
+        },
+        "runtime_id": {
+          "description": "Control runtime identity.",
+          "$ref": "#/$defs/RuntimeId"
+        },
+        "session_id": {
+          "description": "Control session identity.",
+          "$ref": "#/$defs/SessionId"
+        }
+      },
+      "required": [
+        "runtime_id",
+        "host_id",
+        "session_id"
+      ]
+    },
+    "CoordinationMode": {
+      "description": "Coordination mode and its repository attachments.",
+      "oneOf": [
+        {
+          "description": "OSS coordination for exactly one repository, without managed sign-in.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "standalone"
+            },
+            "repository": {
+              "description": "Repository supplying standalone context.",
+              "$ref": "#/$defs/Repository"
+            }
+          },
+          "required": [
+            "kind",
+            "repository"
+          ]
+        },
+        {
+          "description": "Managed metadata for zero or more attached repositories.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "managed"
+            },
+            "repositories": {
+              "description": "Repositories whose history is bound to this workspace's chain.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Repository"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "repositories"
+          ]
+        }
+      ]
+    },
+    "ExternalIdentity": {
+      "description": "Identity in an external authentication namespace, with no credentials.",
+      "type": "object",
+      "properties": {
+        "issuer": {
+          "description": "Stable issuer namespace, such as a local peer-key authority or an SSO issuer.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "Immutable subject at that issuer, not a mutable display name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issuer",
+        "subject"
+      ]
+    },
+    "GrantCommand": {
+      "description": "Sharing mutations, independent from workspace membership and runtime input.",
+      "oneOf": [
+        {
+          "description": "Issue a new explicit grant after verifying issuer authority.",
+          "type": "object",
+          "properties": {
+            "expires_at": {
+              "description": "Optional grant deadline.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "grant_id": {
+              "description": "New, never previously used grant identity.",
+              "$ref": "#/$defs/GrantId"
+            },
+            "grantee": {
+              "description": "Intended recipient.",
+              "$ref": "#/$defs/ContributorId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "issue"
+            },
+            "scope": {
+              "description": "Resource and permissions to share.",
+              "$ref": "#/$defs/GrantScope"
+            }
+          },
+          "required": [
+            "kind",
+            "grant_id",
+            "grantee",
+            "scope"
+          ]
+        },
+        {
+          "description": "Revoke a grant, including its use on already-open connections.",
+          "type": "object",
+          "properties": {
+            "expected_revision": {
+              "description": "Required current grant revision.",
+              "$ref": "#/$defs/Revision"
+            },
+            "grant_id": {
+              "description": "Grant to revoke.",
+              "$ref": "#/$defs/GrantId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "revoke"
+            }
+          },
+          "required": [
+            "kind",
+            "grant_id",
+            "expected_revision"
+          ]
+        }
+      ]
+    },
+    "GrantId": {
+      "description": "Workspace-scoped grant identity, never reused after revocation.",
+      "type": "string"
+    },
+    "GrantScope": {
+      "description": "A grant can address exactly one resource kind within the enclosing workspace.",
+      "oneOf": [
+        {
+          "description": "Session participation does not imply a compute or provider grant.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "session"
+            },
+            "permissions": {
+              "description": "Explicit permitted session actions.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SessionPermission"
+              }
+            },
+            "session_id": {
+              "description": "Session being shared.",
+              "$ref": "#/$defs/SessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session_id",
+            "permissions"
+          ]
+        },
+        {
+          "description": "Host access does not imply membership in a session.",
+          "type": "object",
+          "properties": {
+            "host_id": {
+              "description": "Host being shared.",
+              "$ref": "#/$defs/HostId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "compute"
+            },
+            "permissions": {
+              "description": "Explicit permitted host actions.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ComputePermission"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "host_id",
+            "permissions"
+          ]
+        },
+        {
+          "description": "Provider access does not imply permission to administer its host.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "provider"
+            },
+            "permissions": {
+              "description": "Explicit permitted provider actions.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ProviderPermission"
+              }
+            },
+            "provider_id": {
+              "description": "Provider being shared.",
+              "$ref": "#/$defs/ProviderId"
+            }
+          },
+          "required": [
+            "kind",
+            "provider_id",
+            "permissions"
+          ]
+        }
+      ]
+    },
+    "Health": {
+      "description": "Resource health with an explicit freshness limit.",
+      "type": "object",
+      "properties": {
+        "availability": {
+          "description": "Last observed state.",
+          "$ref": "#/$defs/Availability"
+        },
+        "observed_at": {
+          "description": "Producer's observation time.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "valid_until": {
+          "description": "After this time clients display unknown/unavailable, not healthy.",
+          "$ref": "#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "availability",
+        "observed_at",
+        "valid_until"
+      ]
+    },
+    "HostCapability": {
+      "description": "Advertised host capability; grants and runtime policy still gate use.",
+      "oneOf": [
+        {
+          "description": "Hosts agent sessions.",
+          "type": "string",
+          "const": "sessions"
+        },
+        {
+          "description": "Supports remote file operations.",
+          "type": "string",
+          "const": "files"
+        },
+        {
+          "description": "Supports remote process operations.",
+          "type": "string",
+          "const": "processes"
+        },
+        {
+          "description": "Can install and serve models.",
+          "type": "string",
+          "const": "local_models"
+        }
+      ]
+    },
+    "HostId": {
+      "description": "Compute host identity, reusable across workspace bindings.",
+      "type": "string"
+    },
+    "InvitationId": {
+      "description": "Workspace invitation identity.",
+      "type": "string"
+    },
+    "Invitee": {
+      "description": "Invitation recipient, including someone not yet in the contributor directory.",
+      "oneOf": [
+        {
+          "description": "An existing contributor.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "contributor"
+            },
+            "value": {
+              "$ref": "#/$defs/ContributorId"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "description": "A verified immutable external subject; no email or login-name matching.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "external"
+            },
+            "value": {
+              "$ref": "#/$defs/ExternalIdentity"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ]
+        }
+      ]
+    },
+    "Membership": {
+      "description": "Membership in the enclosing workspace only.",
+      "type": "object",
+      "properties": {
+        "contributor_id": {
+          "description": "Member identity, not a host or session identity.",
+          "$ref": "#/$defs/ContributorId"
+        },
+        "role": {
+          "description": "Workspace metadata role.",
+          "$ref": "#/$defs/Role"
+        },
+        "status": {
+          "description": "Current membership state.",
+          "$ref": "#/$defs/MembershipStatus"
+        }
+      },
+      "required": [
+        "contributor_id",
+        "role",
+        "status"
+      ]
+    },
+    "MembershipCommand": {
+      "description": "Authorized membership mutations, correlated by the enclosing request.",
+      "oneOf": [
+        {
+          "description": "Create an invitation; inviter comes from the authenticated request.",
+          "type": "object",
+          "properties": {
+            "expires_at": {
+              "description": "Deadline for acceptance.",
+              "$ref": "#/$defs/Timestamp"
+            },
+            "invitation_id": {
+              "description": "New invitation identity.",
+              "$ref": "#/$defs/InvitationId"
+            },
+            "invitee": {
+              "description": "Intended recipient.",
+              "$ref": "#/$defs/Invitee"
+            },
+            "kind": {
+              "type": "string",
+              "const": "invite"
+            },
+            "role": {
+              "description": "Proposed role.",
+              "$ref": "#/$defs/Role"
+            }
+          },
+          "required": [
+            "kind",
+            "invitation_id",
+            "invitee",
+            "role",
+            "expires_at"
+          ]
+        },
+        {
+          "description": "Accept as the authenticated matching recipient.",
+          "type": "object",
+          "properties": {
+            "expected_revision": {
+              "description": "Required invitation revision.",
+              "$ref": "#/$defs/Revision"
+            },
+            "invitation_id": {
+              "description": "Invitation to accept.",
+              "$ref": "#/$defs/InvitationId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "accept_invitation"
+            }
+          },
+          "required": [
+            "kind",
+            "invitation_id",
+            "expected_revision"
+          ]
+        },
+        {
+          "description": "Withdraw a pending invitation.",
+          "type": "object",
+          "properties": {
+            "expected_revision": {
+              "description": "Required invitation revision.",
+              "$ref": "#/$defs/Revision"
+            },
+            "invitation_id": {
+              "description": "Invitation to revoke.",
+              "$ref": "#/$defs/InvitationId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "revoke_invitation"
+            }
+          },
+          "required": [
+            "kind",
+            "invitation_id",
+            "expected_revision"
+          ]
+        },
+        {
+          "description": "Change a current member's metadata role.",
+          "type": "object",
+          "properties": {
+            "contributor_id": {
+              "description": "Member to change.",
+              "$ref": "#/$defs/ContributorId"
+            },
+            "expected_revision": {
+              "description": "Required membership revision.",
+              "$ref": "#/$defs/Revision"
+            },
+            "kind": {
+              "type": "string",
+              "const": "change_role"
+            },
+            "role": {
+              "description": "New role.",
+              "$ref": "#/$defs/Role"
+            }
+          },
+          "required": [
+            "kind",
+            "contributor_id",
+            "role",
+            "expected_revision"
+          ]
+        },
+        {
+          "description": "Revoke membership and invalidate workspace access on active connections.",
+          "type": "object",
+          "properties": {
+            "contributor_id": {
+              "description": "Member to revoke.",
+              "$ref": "#/$defs/ContributorId"
+            },
+            "expected_revision": {
+              "description": "Required membership revision.",
+              "$ref": "#/$defs/Revision"
+            },
+            "kind": {
+              "type": "string",
+              "const": "revoke_member"
+            }
+          },
+          "required": [
+            "kind",
+            "contributor_id",
+            "expected_revision"
+          ]
+        }
+      ]
+    },
+    "MembershipStatus": {
+      "description": "Membership status; revocation overrides all grants in this workspace.",
+      "oneOf": [
+        {
+          "description": "Current member, subject to resource-specific grants.",
+          "type": "string",
+          "const": "active"
+        },
+        {
+          "description": "Removed member, including on already-open connections.",
+          "type": "string",
+          "const": "revoked"
+        }
+      ]
+    },
+    "ModelProvider": {
+      "description": "Provider metadata visible through one workspace binding.",
+      "type": "object",
+      "properties": {
+        "health": {
+          "description": "Observed availability.",
+          "$ref": "#/$defs/Health"
+        },
+        "id": {
+          "description": "Reusable provider identity.",
+          "$ref": "#/$defs/ProviderId"
+        },
+        "kind": {
+          "description": "External or local serving source.",
+          "$ref": "#/$defs/ProviderKind"
+        },
+        "name": {
+          "description": "Display label.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "Actual provider owner.",
+          "$ref": "#/$defs/ContributorId"
+        },
+        "routes": {
+          "description": "Credential-free routing references.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConnectionRoute"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "owner",
+        "name",
+        "kind",
+        "health",
+        "routes"
+      ]
+    },
+    "Mutation": {
+      "description": "Repository mutations share the existing authenticated request envelope.",
+      "oneOf": [
+        {
+          "description": "Update labels while retaining workspace/chain/repository identity.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Change"
+            },
+            "kind": {
+              "type": "string",
+              "const": "workspace"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Independently conditional settings/rules replacement.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/ConfigurationWrite"
+            },
+            "kind": {
+              "type": "string",
+              "const": "configuration"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Store one versioned, rebuildable view definition.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Change3"
+            },
+            "kind": {
+              "type": "string",
+              "const": "view"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Register directory metadata without claiming runtime acceptance.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Change4"
+            },
+            "kind": {
+              "type": "string",
+              "const": "session"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Publish a host without implicitly granting compute access.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Change5"
+            },
+            "kind": {
+              "type": "string",
+              "const": "host"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Publish a model provider without distributing its credentials.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Change6"
+            },
+            "kind": {
+              "type": "string",
+              "const": "provider"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Owner-authorized membership update; revocations override all grants.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Change7"
+            },
+            "kind": {
+              "type": "string",
+              "const": "membership"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Independently scoped sharing grants.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/GrantCommand"
+            },
+            "kind": {
+              "type": "string",
+              "const": "grant"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Durable, increasing controller ownership epochs.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/ControlCommand"
+            },
+            "kind": {
+              "type": "string",
+              "const": "control"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        }
+      ]
+    },
+    "Operation": {
+      "description": "Operation requiring a current checkout.",
+      "oneOf": [
+        {
+          "description": "Check a delayed read before presenting its result.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "validate"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Read the authenticated snapshot.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "snapshot"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Read authored definitions.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "configuration"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Conditional authority write.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Request"
+            },
+            "kind": {
+              "type": "string",
+              "const": "mutate"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Private workspace settings.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/PreferenceCommand"
+            },
+            "kind": {
+              "type": "string",
+              "const": "preferences"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Membership administration.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/RosterCommand"
+            },
+            "kind": {
+              "type": "string",
+              "const": "roster"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Find an occupied worktree or report whether a clean switch is possible.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "locate"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Release one window.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "close"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "PreferenceCommand": {
+      "description": "Conditional replacement of one private document. The host selects the\nmember, workspace and checkout. A missing document reads as JSON null.",
+      "oneOf": [
+        {
+          "description": "Read the current private record.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "read"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Retain an idempotent result for this authenticated member and location.",
+          "type": "object",
+          "properties": {
+            "expected": {
+              "description": "Required precondition.",
+              "$ref": "#/$defs/WriteCondition"
+            },
+            "expires_at": {
+              "description": "Authority deadline for first receipt.",
+              "$ref": "#/$defs/Timestamp"
+            },
+            "kind": {
+              "type": "string",
+              "const": "save_reviewed"
+            },
+            "request_id": {
+              "description": "Unique mutation key.",
+              "$ref": "#/$defs/RequestId"
+            },
+            "value": {
+              "description": "Proposed private settings.",
+              "$ref": "#/$defs/Preferences"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "request_id",
+            "expires_at",
+            "expected",
+            "value"
+          ]
+        },
+        {
+          "description": "Save only against the latest revision.",
+          "type": "object",
+          "properties": {
+            "expected": {
+              "description": "Absent for creation, current revision for replacement.",
+              "$ref": "#/$defs/WriteCondition"
+            },
+            "kind": {
+              "type": "string",
+              "const": "save"
+            },
+            "value": {
+              "description": "Entire replacement document.",
+              "$ref": "#/$defs/Preferences"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "expected",
+            "value"
+          ]
+        }
+      ]
+    },
+    "Preferences": {
+      "description": "A member's saved criteria. No materialized results or account credentials.",
+      "type": "object",
+      "properties": {
+        "automations": {
+          "description": "Automation IDs and the revisions reviewed by this member.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Revision"
+          },
+          "default": {}
+        },
+        "groups": {
+          "description": "Saved work group definitions keyed by stable ID.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "default": {}
+        },
+        "hidden": {
+          "description": "Hidden IDs, independent of ordering and access.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "order": {
+          "description": "Ordered view IDs, including client built-ins and shared definitions.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "profiles": {
+          "description": "Profile selections scoped to this checkout.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "default": {}
+        },
+        "schema_version": {
+          "description": "Supported document version is one.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "selected_view": {
+          "description": "Visible view ID to restore when available in this checkout.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "views": {
+          "description": "Saved source, filter and layout definitions keyed by stable ID.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "default": {}
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema_version"
+      ]
+    },
+    "ProjectionKind": {
+      "description": "Presentation destination, not a controller taxonomy or an engine record kind.",
+      "oneOf": [
+        {
+          "description": "Recorded workspace activity.",
+          "type": "string",
+          "const": "activity"
+        },
+        {
+          "description": "Provider-supplied tasks.",
+          "type": "string",
+          "const": "task"
+        },
+        {
+          "description": "Provider-supplied errors.",
+          "type": "string",
+          "const": "error"
+        },
+        {
+          "description": "Items the provider has placed in triage.",
+          "type": "string",
+          "const": "triage"
+        },
+        {
+          "description": "Requests the provider has marked as needing human input.",
+          "type": "string",
+          "const": "need_input"
+        }
+      ]
+    },
+    "ProviderId": {
+      "description": "Model provider identity, reusable across workspace bindings.",
+      "type": "string"
+    },
+    "ProviderKind": {
+      "description": "External API or Evo-served local model source.",
+      "oneOf": [
+        {
+          "description": "External provider; credential handling belongs to its host adapter.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "external"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Local serving has no dependency on managed or external-provider sign-in.",
+          "type": "object",
+          "properties": {
+            "host_id": {
+              "description": "Serving compute host.",
+              "$ref": "#/$defs/HostId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "local"
+            },
+            "runtime_id": {
+              "description": "Runtime publishing and serving the models.",
+              "$ref": "#/$defs/RuntimeId"
+            }
+          },
+          "required": [
+            "kind",
+            "host_id",
+            "runtime_id"
+          ]
+        }
+      ]
+    },
+    "ProviderPermission": {
+      "description": "Model-provider access, independent of provider credentials and SSO.",
+      "oneOf": [
+        {
+          "description": "Use authorized models exposed by this provider.",
+          "type": "string",
+          "const": "use_models"
+        },
+        {
+          "description": "Manage provider publication/configuration metadata.",
+          "type": "string",
+          "const": "manage"
+        }
+      ]
+    },
+    "Repository": {
+      "description": "Repository metadata; a repository may be attached to multiple workspaces.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Stable repository identity, independent of checkout paths.",
+          "$ref": "#/$defs/RepositoryId"
+        },
+        "name": {
+          "description": "Display label.",
+          "type": "string"
+        },
+        "remote": {
+          "description": "Credential-free canonical Git locator, if published.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "RepositoryId": {
+      "description": "Repository identity, reusable across workspace attachments.",
+      "type": "string"
+    },
+    "Request": {
+      "description": "Request envelope shared by standalone adapters, managed adapters and Evo.\n\nMutations with the same key and semantic content replay the original durable\nresult. Changed content under that key is an idempotency conflict. Queries use\nthe key for correlation but may observe newer state when repeated.",
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "description": "Required supported wire version.",
+          "$ref": "#/$defs/ApiVersion"
+        },
+        "body": {
+          "description": "Typed operation payload.",
+          "$ref": "#/$defs/Mutation"
+        },
+        "context": {
+          "description": "Authenticated attribution, retry identity and first-receipt deadline.",
+          "$ref": "#/$defs/RequestContext"
+        },
+        "control_fence": {
+          "description": "Required for side effects originating from Control, including state writes.\nThis is validated against current ownership, not merely deserialized.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ControlFence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "api_version",
+        "context",
+        "body"
+      ]
+    },
+    "RequestContext": {
+      "description": "Request correlation and attribution, unchanged across retries and forwarding.",
+      "type": "object",
+      "properties": {
+        "contributor": {
+          "description": "Authenticated contributor, independent of resource ownership.",
+          "$ref": "#/$defs/ContributorIdentity"
+        },
+        "expires_at": {
+          "description": "Deadline for first coordination receipt, using the authority's clock.\nReceipt before this deadline permits later runtime delivery and execution.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "request_id": {
+          "description": "Caller-generated identity created before the first submission.",
+          "$ref": "#/$defs/RequestId"
+        },
+        "workspace_id": {
+          "description": "Workspace to which all payload references are bound.",
+          "$ref": "#/$defs/WorkspaceId"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "request_id",
+        "contributor",
+        "expires_at"
+      ]
+    },
+    "RequestId": {
+      "description": "Caller-generated retry identity; reuse only for the same logical request.",
+      "type": "string"
+    },
+    "Revision": {
+      "description": "Metadata revision assigned by the coordination authority.",
+      "type": "string",
+      "not": {
+        "pattern": "[^0-9]"
+      },
+      "pattern": "^(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]|1844674407370955161[0-4]|18446744073709551615)$"
+    },
+    "Role": {
+      "description": "Workspace metadata role; no role implicitly grants compute or model use.",
+      "oneOf": [
+        {
+          "description": "Workspace owner, subject to the provider's ownership policy.",
+          "type": "string",
+          "const": "owner"
+        },
+        {
+          "description": "Membership and configuration administrator.",
+          "type": "string",
+          "const": "admin"
+        },
+        {
+          "description": "Workspace participant.",
+          "type": "string",
+          "const": "member"
+        },
+        {
+          "description": "Read-only workspace observer.",
+          "type": "string",
+          "const": "viewer"
+        }
+      ]
+    },
+    "RosterChange": {
+      "description": "A mutation eligible for durable replay. Legacy commands without a request ID\nrequire a fresh snapshot after a lost reply.",
+      "oneOf": [
+        {
+          "description": "Revise the proposed role without granting membership or resending.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "expected_revision": {
+                  "description": "Revision shown during review.",
+                  "$ref": "#/$defs/Revision"
+                },
+                "invitation_id": {
+                  "description": "Pending invitation under review.",
+                  "$ref": "#/$defs/InvitationId"
+                },
+                "role": {
+                  "description": "Proposed metadata role, with Member representing Editor.",
+                  "$ref": "#/$defs/Role"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "invitation_id",
+                "expected_revision",
+                "role"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "change_invitation_role"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Submit a reviewed role change, invitation or acceptance.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/MembershipCommand"
+            },
+            "kind": {
+              "type": "string",
+              "const": "manage"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Confirm another delivery of an existing unexpired invitation.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "expected_revision": {
+                  "description": "Revision shown during review.",
+                  "$ref": "#/$defs/Revision"
+                },
+                "invitation_id": {
+                  "description": "Original invitation.",
+                  "$ref": "#/$defs/InvitationId"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "invitation_id",
+                "expected_revision"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "resend"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Activate an already resolved directory identity.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "contributor_id": {
+                  "description": "Stable directory entry.",
+                  "$ref": "#/$defs/ContributorId"
+                },
+                "role": {
+                  "description": "Workspace metadata role, with Member representing Editor.",
+                  "$ref": "#/$defs/Role"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "contributor_id",
+                "role"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "add"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        }
+      ]
+    },
+    "RosterCommand": {
+      "description": "One reviewed recipient per operation. The caller supplies no actor credentials.",
+      "oneOf": [
+        {
+          "description": "List members and invitation states for administrators.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "snapshot"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Retry the identical command with the same authenticated account and checkout.\nAfter the deadline, refresh the roster before submitting a new review.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "change": {
+                  "description": "One confirmed mutation.",
+                  "$ref": "#/$defs/RosterChange"
+                },
+                "expires_at": {
+                  "description": "Authority-clock request deadline, at most 24 hours ahead.",
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "request_id": {
+                  "description": "Caller-generated key, unique across this contributor's workspace requests.",
+                  "$ref": "#/$defs/RequestId"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "request_id",
+                "expires_at",
+                "change"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "reviewed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Submit a reviewed role change, invitation or acceptance.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/MembershipCommand"
+            },
+            "kind": {
+              "type": "string",
+              "const": "manage"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Confirm another delivery of an existing unexpired invitation.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "expected_revision": {
+                  "description": "Revision shown during review.",
+                  "$ref": "#/$defs/Revision"
+                },
+                "invitation_id": {
+                  "description": "Original invitation.",
+                  "$ref": "#/$defs/InvitationId"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "invitation_id",
+                "expected_revision"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "resend"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Activate an already resolved directory identity.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "contributor_id": {
+                  "description": "Stable directory entry.",
+                  "$ref": "#/$defs/ContributorId"
+                },
+                "role": {
+                  "description": "Workspace metadata role, with Member representing Editor.",
+                  "$ref": "#/$defs/Role"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "contributor_id",
+                "role"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "add"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        }
+      ]
+    },
+    "RuntimeBinding": {
+      "description": "Current routing binding; moving the runtime does not create a new session.",
+      "type": "object",
+      "properties": {
+        "host_id": {
+          "description": "Host executing the session.",
+          "$ref": "#/$defs/HostId"
+        },
+        "runtime_id": {
+          "description": "Runtime authorized to report this session's input state.",
+          "$ref": "#/$defs/RuntimeId"
+        }
+      },
+      "required": [
+        "host_id",
+        "runtime_id"
+      ]
+    },
+    "RuntimeId": {
+      "description": "Runtime instance identity authenticated by its host adapter.",
+      "type": "string"
+    },
+    "Session": {
+      "description": "Directory metadata; registration is not runtime creation or execution success.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Reconnectable identity, preserved across coordination adoption.",
+          "$ref": "#/$defs/SessionId"
+        },
+        "kind": {
+          "description": "Runner or Control purpose.",
+          "$ref": "#/$defs/SessionKind"
+        },
+        "owner": {
+          "description": "Owner who may share the session, never substituted for an input author.",
+          "$ref": "#/$defs/ContributorId"
+        },
+        "parent": {
+          "description": "Optional parent session, preserving subagent relationships.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runtime": {
+          "description": "Authorized runtime and host binding.",
+          "$ref": "#/$defs/RuntimeBinding"
+        },
+        "title": {
+          "description": "Display label.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "owner",
+        "title",
+        "kind",
+        "runtime"
+      ]
+    },
+    "SessionId": {
+      "description": "Reconnectable session identity, preserved across provider changes.",
+      "type": "string"
+    },
+    "SessionKind": {
+      "description": "Session purpose, independent of ownership and individual contributors.",
+      "oneOf": [
+        {
+          "description": "Ordinary human-directed or autonomous runner.",
+          "type": "string",
+          "const": "runner"
+        },
+        {
+          "description": "Ambient Control session; execution also requires current ownership fencing.",
+          "type": "string",
+          "const": "control"
+        }
+      ]
+    },
+    "SessionPermission": {
+      "description": "Permission within an existing session; none permit host file/process access.",
+      "oneOf": [
+        {
+          "description": "Observe the authorized session's runtime history and state.",
+          "type": "string",
+          "const": "observe"
+        },
+        {
+          "description": "Submit attributed input to the runtime.",
+          "type": "string",
+          "const": "submit_input"
+        },
+        {
+          "description": "Manage session participation, subject to workspace policy.",
+          "type": "string",
+          "const": "invite"
+        }
+      ]
+    },
+    "Timestamp": {
+      "description": "Milliseconds since the Unix epoch; clocks do not define event/input ordering.",
+      "type": "string",
+      "not": {
+        "pattern": "[^0-9]"
+      },
+      "pattern": "^(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]|1844674407370955161[0-4]|18446744073709551615)$"
+    },
+    "ViewDefinition": {
+      "description": "Saved view definition; derived results still come from history/controller APIs.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Stable repository-scoped view identity.",
+          "type": "string"
+        },
+        "json": {
+          "description": "Complete JSON object containing filters/layout; unknown fields survive.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Supplied projection destination.",
+          "$ref": "#/$defs/ProjectionKind"
+        },
+        "schema_version": {
+          "description": "Definition format version, currently one.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "title": {
+          "description": "Display title.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "schema_version",
+        "json"
+      ]
+    },
+    "Workspace": {
+      "description": "One workspace binds to exactly one logical chain.\n\nChanging coordination mode preserves workspace, chain, repository and session\nidentities. The engine receives only `chain`, never this metadata object.",
+      "type": "object",
+      "properties": {
+        "chain": {
+          "description": "Immutable logical chain binding.",
+          "$ref": "#/$defs/ChainRef"
+        },
+        "id": {
+          "description": "Workspace identity; must match the request/event scope.",
+          "$ref": "#/$defs/WorkspaceId"
+        },
+        "mode": {
+          "description": "Coordination source and repository bindings.",
+          "$ref": "#/$defs/CoordinationMode"
+        },
+        "name": {
+          "description": "Presentation label.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "chain",
+        "mode"
+      ]
+    },
+    "WorkspaceId": {
+      "description": "Stable logical workspace identity, preserved when adopting managed coordination.",
+      "type": "string"
+    },
+    "WriteCondition": {
+      "description": "Required precondition for a metadata write; there is no blind overwrite.",
+      "oneOf": [
+        {
+          "description": "Create only if the entity has never existed in this scope.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "absent"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Replace only the stated current revision.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "revision"
+            },
+            "value": {
+              "$ref": "#/$defs/Revision"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ]
+        }
+      ]
+    }
+  }
+}

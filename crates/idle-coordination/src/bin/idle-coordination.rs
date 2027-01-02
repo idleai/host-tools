@@ -11,9 +11,9 @@ use idle_coordination::{
 };
 use tokio_util::sync::CancellationToken;
 use {
-    async_trait as _, base64 as _, blake3 as _, idle_history as _, idle_protocol as _,
-    reqwest as _, russh as _, serde as _, sha2 as _, tempfile as _, thiserror as _, tunnels as _,
-    url as _, uuid as _,
+    async_trait as _, base64 as _, blake3 as _, idle_history as _, idle_host_io as _,
+    idle_protocol as _, reqwest as _, russh as _, serde as _, sha2 as _, tempfile as _,
+    thiserror as _, tunnels as _, url as _, uuid as _,
 };
 #[cfg(test)]
 use {editchain_core as _, editchain_store as _};

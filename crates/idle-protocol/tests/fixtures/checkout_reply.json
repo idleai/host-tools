@@ -1,0 +1,45 @@
+{
+  "binding": {
+    "version": 1,
+    "window": "left",
+    "generation": "selection-2",
+    "workspace": "workspace",
+    "manifest": "authored-workspace",
+    "repository": "repository",
+    "chain": "logical-chain",
+    "contributor": {
+      "contributor_id": "member",
+      "authenticated_as": {
+        "issuer": "local",
+        "subject": "member-account"
+      }
+    },
+    "membership_revision": "3",
+    "configuration_revision": "authored-revision",
+    "worktree": "/work/project",
+    "branch": "main",
+    "head": "0123456789abcdef0123456789abcdef01234567"
+  },
+  "result": {
+    "revision": "2",
+    "value": {
+      "schema_version": 1,
+      "views": {
+        "mine": {
+          "source": "work"
+        }
+      },
+      "groups": {},
+      "profiles": {},
+      "automations": {},
+      "order": [
+        "mine",
+        "team"
+      ],
+      "hidden": [
+        "team"
+      ],
+      "selected_view": "mine"
+    }
+  }
+}

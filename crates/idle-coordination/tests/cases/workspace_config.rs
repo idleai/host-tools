@@ -670,3 +670,335 @@ fn workspace_config_save_cannot_exceed_the_readers_projection_limit() -> support
     )?;
     Ok(())
 }
+
+#[test]
+fn workspace_config_two_windows_binding_contract() -> support::TestResult {
+    let command = serde_json::json!({"kind":"bind_workspace","data":{"window":"left","version":1}});
+    let _command: idle_coordination::service::Command = serde_json::from_value(command)?;
+    Ok(())
+}
+
+#[test]
+fn workspace_config_accounts_cannot_replace_or_reuse_another_window() -> support::TestResult {
+    use idle_protocol::v1::{
+        checkout::{BoundRequest, Operation, Selection},
+        identity::Revision,
+        membership::{MembershipCommand, Role},
+        roster::RosterCommand,
+    };
+    let root = tempfile::tempdir()?;
+    git(root.path(), &["init", "-qb", "main"])?;
+    let mut host = open(root.path(), Arc::new(Memory::default()))?;
+    let owner = principal("owner");
+    let reader = principal("reader");
+    let select = |version| Selection {
+        version,
+        window: "same-window-name".into(),
+    };
+    let validate = |binding| BoundRequest {
+        binding,
+        operation: Operation::Validate,
+    };
+    equal!(
+        host.bind_workspace(&owner, select(2)),
+        Err(Error::Version),
+        "unsupported contract"
+    )?;
+    let first = host.bind_workspace(&owner, select(1))?;
+    ensure!(
+        first.head.is_none() && first.branch.as_deref() == Some("main"),
+        "unborn checkout"
+    )?;
+    let _added = host.roster(
+        &owner,
+        RosterCommand::Add {
+            contributor_id: "reader".into(),
+            role: Role::Viewer,
+        },
+    )?;
+    let second = host.bind_workspace(&reader, select(1))?;
+    equal!(
+        host.bound(&reader, validate(first.clone())),
+        Err(Error::Conflict),
+        "foreign response"
+    )?;
+    let _valid = host.bound(&owner, validate(first.clone()))?;
+    let _removed = host.roster(
+        &owner,
+        RosterCommand::Manage(MembershipCommand::RevokeMember {
+            contributor_id: "reader".into(),
+            expected_revision: Revision(1),
+        }),
+    )?;
+    equal!(
+        host.bound(&reader, validate(second)),
+        Err(Error::Forbidden),
+        "removal invalidates open window"
+    )?;
+    let _saved = saved(
+        &mut host,
+        "settings",
+        settings("{}", WriteCondition::Absent),
+    )?;
+    equal!(
+        host.bound(&owner, validate(first)),
+        Err(Error::Conflict),
+        "changed authored configuration"
+    )?;
+    Ok(())
+}
+
+#[test]
+fn workspace_config_bound_save_retries_stay_with_original_checkout() -> support::TestResult {
+    use idle_protocol::v1::checkout::{BoundRequest, Operation, Selection};
+    let root = tempfile::tempdir()?;
+    git(root.path(), &["init", "-qb", "main"])?;
+    git(
+        root.path(),
+        &[
+            "-c",
+            "user.name=Idle",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "base",
+            "--allow-empty",
+        ],
+    )?;
+    let mut host = open(root.path(), Arc::new(Memory::default()))?;
+    let owner = principal("owner");
+    let select = || Selection {
+        window: "writer".into(),
+        version: 1,
+    };
+    let change = request(&owner, "unique", settings("{}", WriteCondition::Absent));
+    let write = |binding| BoundRequest {
+        binding,
+        operation: Operation::Mutate(Box::new(change.clone())),
+    };
+    let first = host.bind_workspace(&owner, select())?;
+    let saved = host.bound(&owner, write(first.clone()))?;
+    ensure!(
+        root.path().join(".idle/workspace/settings.json").exists(),
+        "authored file created"
+    )?;
+    equal!(
+        host.bound(&owner, write(first)),
+        Err(Error::Conflict),
+        "old digest cannot write"
+    )?;
+    let current = host.bind_workspace(&owner, select())?;
+    let retried = host.bound(&owner, write(current.clone()))?;
+    equal!(
+        retried.get("result"),
+        saved.get("result"),
+        "replay durable receipt"
+    )?;
+    git(root.path(), &["checkout", "-qb", "other"])?;
+    let other = host.bind_workspace(
+        &owner,
+        Selection {
+            window: "other".into(),
+            version: 1,
+        },
+    )?;
+    let conflict = host.bound(&owner, write(other))?;
+    let response: idle_protocol::v1::api::Response<MutationResult> =
+        serde_json::from_value(conflict.get("result").ok_or(Error::Invalid)?.clone())?;
+    ensure!(
+        matches!(response.result,ApiResult::Failure(error) if error.code==ErrorCode::IdempotencyConflict),
+        "receipt cannot cross branches"
+    )?;
+    git(root.path(), &["checkout", "-q", "main"])?;
+    equal!(
+        host.bound(&owner, write(current)),
+        Err(Error::Conflict),
+        "other window observed checkout change"
+    )?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workspace_config_failed_switch_retires_reads_and_writes_only_in_that_worktree()
+-> support::TestResult {
+    use idle_protocol::v1::checkout::{BoundRequest, Operation, Selection};
+    let directory = tempfile::tempdir()?;
+    let root = directory.path().join("main");
+    let linked = directory.path().join("linked");
+    fs::create_dir(&root)?;
+    git(&root, &["init", "-qb", "main"])?;
+    let mut host = open(&root, Arc::new(Memory::default()))?;
+    let commit = |name: &str| {
+        git(
+            &root,
+            &[
+                "-c",
+                "user.name=Idle",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                name,
+            ],
+        )
+    };
+    git(&root, &["add", ".idle/workspace"])?;
+    commit("configured")?;
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "linked",
+            linked.to_str().ok_or(Error::Invalid)?,
+        ],
+    )?;
+    let mut other = open(&linked, Arc::new(Memory::default()))?;
+    let owner = principal("owner");
+    let select = |window: &str| Selection {
+        version: 1,
+        window: window.into(),
+    };
+    let validate = |binding| BoundRequest {
+        binding,
+        operation: Operation::Validate,
+    };
+    let left = host.bind_workspace_async(&owner, select("left")).await?;
+    let writer = host.bind_workspace_async(&owner, select("writer")).await?;
+    let _right = host.bind_workspace_async(&owner, select("right")).await?;
+    let independent = other.bind_workspace(&owner, select("left"))?;
+
+    git(&root, &["checkout", "-qb", "unconfigured"])?;
+    git(&root, &["rm", "-q", ".idle/workspace/workspace.json"])?;
+    commit("missing manifest")?;
+    equal!(
+        host.bind_workspace_async(&owner, select("right")).await,
+        Err(Error::Invalid),
+        "missing manifest refuses the new selection"
+    )?;
+    git(&root, &["checkout", "-q", "main"])?;
+    let fresh = host.bind_workspace_async(&owner, select("right")).await?;
+    equal!(
+        host.bound_async(&owner, validate(left)).await,
+        Err(Error::Conflict),
+        "returning to main cannot revive a delayed response"
+    )?;
+    let write = BoundRequest {
+        binding: writer,
+        operation: Operation::Mutate(Box::new(request(
+            &owner,
+            "stale-write",
+            settings("{}", WriteCondition::Absent),
+        ))),
+    };
+    equal!(
+        host.bound_async(&owner, write).await,
+        Err(Error::Conflict),
+        "the old writer is retired independently of validation"
+    )?;
+    ensure!(
+        !root.join(".idle/workspace/settings.json").exists(),
+        "stale write created no settings"
+    )?;
+    let _valid = host.bound_async(&owner, validate(fresh)).await?;
+    let _independent = other.bound_async(&owner, validate(independent)).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn workspace_config_git_rejects_oversized_values_and_listings() -> support::TestResult {
+    use idle_host_io::git::{LIST_LIMIT, VALUE_LIMIT, run};
+    let root = tempfile::tempdir()?;
+    git(root.path(), &["init", "-qb", "main"])?;
+    let path = root.path().join("value");
+    for limit in [VALUE_LIMIT, LIST_LIMIT] {
+        // Git appends one newline to each config value.
+        let value = "x".repeat(usize::try_from(limit.saturating_sub(1))?);
+        let args = ["config", "--file", "value", "--get", "test.entry"];
+        fs::write(&path, format!("[test]\nentry={value}\n"))?;
+        let output = run(root.path(), &args, limit).await?;
+        ensure!(output.status.success(), "Git returned the complete value")?;
+        equal!(
+            u64::try_from(output.bytes.len())?,
+            limit,
+            "exact limit accepted"
+        )?;
+        fs::write(&path, format!("[test]\nentry={value}x\n"))?;
+        equal!(
+            run(root.path(), &args, limit)
+                .await
+                .err()
+                .map(|error| error.kind()),
+            Some(std::io::ErrorKind::InvalidData),
+            "one excess byte rejects the entire response"
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn workspace_config_cancelled_and_timed_out_git_preserve_other_windows() -> support::TestResult
+{
+    use idle_protocol::v1::checkout::{BoundRequest, Operation, Selection};
+    use std::time::Duration;
+    use tokio::time::{Instant, pause, resume, timeout};
+
+    let root = tempfile::tempdir()?;
+    git(root.path(), &["init", "-qb", "main"])?;
+    let mut host = open(root.path(), Arc::new(Memory::default()))?;
+    let owner = principal("owner");
+    let select = |window: &str| Selection {
+        version: 1,
+        window: window.into(),
+    };
+    let left = host.bind_workspace_async(&owner, select("left")).await?;
+
+    // Git waits for a writer on this included config. Only its child process
+    // should block, so the single-thread executor can still drive both timers.
+    let config = root.path().join(".git/config");
+    let original = fs::read(&config)?;
+    ensure!(
+        Command::new("mkfifo")
+            .arg(root.path().join(".git/blocked"))
+            .status()?
+            .success(),
+        "create blocking config"
+    )?;
+    git(root.path(), &["config", "include.path", "blocked"])?;
+    pause();
+    ensure!(
+        timeout(
+            Duration::from_secs(1),
+            host.bind_workspace_async(&owner, select("right"))
+        )
+        .await
+        .is_err(),
+        "a caller can cancel before the Git deadline"
+    )?;
+    let started = Instant::now();
+    equal!(
+        host.bind_workspace_async(&owner, select("right")).await,
+        Err(Error::Timeout),
+        "the subprocess deadline is explicit"
+    )?;
+    ensure!(
+        (Duration::from_secs(5)..Duration::from_secs(6)).contains(&started.elapsed()),
+        "a single command expires at five seconds"
+    )?;
+    resume();
+    fs::write(config, original)?;
+    // The synchronous adapter also remains usable inside a current-thread runtime.
+    let _valid = host.bound(
+        &owner,
+        BoundRequest {
+            binding: left,
+            operation: Operation::Validate,
+        },
+    )?;
+    Ok(())
+}

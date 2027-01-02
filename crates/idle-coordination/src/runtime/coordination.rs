@@ -455,6 +455,23 @@ fn call(authority: &mut Authority, principal: &Principal, command: Command) -> R
         authority.refresh_repository()?;
     }
     Ok(match command {
+        Command::BindWorkspace(selection) => {
+            serde_json::to_value(authority.bind_workspace(principal, selection)?)?
+        }
+        Command::Bound(request) => authority.bound(principal, *request)?,
+        Command::AcceptReviewedInvitation(request) => {
+            authority.accept_reviewed(principal, request)?
+        }
+        Command::AcceptWorkspaceInvitation {
+            workspace,
+            invitation_id,
+            expected_revision,
+        } => authority.accept_workspace_invitation(
+            principal,
+            &workspace,
+            invitation_id,
+            expected_revision,
+        )?,
         Command::Snapshot => serde_json::to_value(authority.snapshot(principal)?)?,
         Command::WorkspaceConfiguration => {
             serde_json::to_value(authority.workspace_configuration()?)?

@@ -6,6 +6,7 @@ mod git_links;
 mod monitor;
 mod schedule;
 pub mod service;
+pub mod sources;
 #[cfg(test)]
 mod tests;
 

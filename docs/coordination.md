@@ -318,3 +318,171 @@ private recovery state and reports its path; reopen that configuration and issue
 `stop` to finish cleanup. The live test checks the Microsoft transport; durable
 record/blob replication is separately tested through injected transports against
 real Rust and TypeScript engine workers.
+
+## Workspace invitations
+
+For a recipient or a second signed-in member use the
+[identity adapter](identity.md) on the same running service. Opening a second
+native configuration with the recipient as the bootstrap owner is refused.
+
+The checkout-bound `roster` operation uses the authenticated connection.
+Owner and Admin may list the private roster, add resolved directory members,
+invite verified subjects, resend, withdraw, change roles and remove members.
+The Owner record is protected. Viewer and Editor (wire role `member`) cannot
+manage access. Workspace membership alone grants no execution, session input
+or history transfer. The older owner-only membership write remains available.
+
+Submit one confirmed recipient per operation. Use the identity provider to
+resolve addresses to immutable subjects before submitting. The host never
+matches an address or display name to an authenticated account. These are
+example operation payloads within a bound request.
+
+```json
+{"kind":"roster","data":{"kind":"manage","data":{"kind":"invite","invitation_id":"i1","invitee":{"kind":"external","value":{"issuer":"directory","subject":"person42"}},"role":"member","expires_at":"1893456000000"}}}
+```
+
+```json
+{"kind":"roster","data":{"kind":"resend","data":{"invitation_id":"i1","expected_revision":"1"}}}
+```
+
+An invitation starts at revision "1". Resend advances its revision and
+retains its ID, recipient, role and deadline. A delivery adapter sends the
+confirmed result. The local authority itself does not send email. After a
+lost reply or stale edit, read `{"kind":"roster","data":{"kind":"snapshot"}}`
+and reconcile the returned memberships and invitations before retrying.
+A new recipient uses this separate service command on an authenticated
+connection to the intended workspace.
+
+```json
+{"kind":"accept_workspace_invitation","data":{"workspace":"workspace","invitation_id":"i1","expected_revision":"2"}}
+```
+
+Only the matching recipient may accept. Acceptance and membership creation
+commit together. Withdrawal or expiry prevents acceptance. The private store
+loads older state with an empty invitation list. Revocation retains historical
+actor IDs and prevents reactivating old grants by adding the same ID again.
+
+## Checkout contract v1
+
+On a private repository connection, check the `checkout` field of `versions`.
+The native service and daemon command dispatcher accept this selection.
+
+```json
+{"kind":"bind_workspace","data":{"window":"left","version":1}}
+```
+
+Use a different window name for each open window. Select again on branch,
+location or account change, including a return to an earlier location.
+The authenticated connection supplies the account. The host resolves the
+canonical Git root, branch or detached commit, logical workspace, authored
+manifest, repository, chain, member revision and configuration digest.
+The window generation changes on every selection. An unborn branch has
+a branch name and a null head. Missing or invalid checkouts fail closed.
+
+Send `{"kind":"bound","data":{"binding":B,"operation":O}}` with the complete
+returned object in place of B. The [wire fixture](../crates/idle-protocol/tests/fixtures/checkout_request.json)
+contains a complete example of the data field. The result echoes the submitted
+binding beside `result`. Keep this private object out of history and logs.
+Compare the full stamp against the originating window before displaying a
+reply. For asynchronous file, profile and activity reads, hold the original
+stamp and send the validate operation on completion. Drop mismatches even
+if the window has since returned to the same commit. Invalidate the previous
+selection locally before dispatching a new one. Once the host observes a
+different branch or commit it retires the earlier bindings for that checkout,
+including when the new manifest is unavailable. Other worktrees keep their
+own selections. Both readers use the bounded Git runner in idle-host-io.
+
+See the [typed response](../crates/idle-protocol/schemas/checkout-reply-v1.json)
+and [private settings reply](../crates/idle-protocol/tests/fixtures/checkout_reply.json).
+
+| Operation | Data and result |
+| --- | --- |
+| validate | No data. Success returns null for a current binding. |
+| snapshot | Returns the authorized repository snapshot. |
+| configuration | Returns the tracked definitions and their digest. |
+| mutate | Existing conditional request. Preserve the original request key and use request_status to reconcile an uncertain result. |
+| preferences | [Private member settings](workspace-config.md). |
+| roster | Reviewed membership operation described above. |
+| locate | Short branch name. Returns the canonical occupied worktree or null when the branch is available and the checkout clean. Does not run a checkout. |
+| close | Release the current selection. |
+
+A changed checkout or replaced selection returns conflict. An inactive member
+cannot bind. On conflict reload the current checkout and reconcile the saved
+revision before submitting a new edit. Unsupported checkout versions return
+version. There are at most 256 concurrent selections per authority. Restart
+requires fresh selections, while committed settings and invitations persist.
+
+The existing service framing and legacy commands remain available to older
+clients. Clients using this contract must keep checkout-dependent calls bound.
+Window stamps grant no resource or source access. The collector uses its
+own [source identity and registration revision](collection.md) over a trusted
+host channel. Session registration and grants use the same bound mutation
+envelope as shared settings.
+
+### Workspace and revision fields for consumers
+
+The [checkout request schema](../crates/idle-protocol/schemas/checkout-v1.json)
+and [request fixture](../crates/idle-protocol/tests/fixtures/checkout_request.json)
+define version 1. Keep the whole original binding, including optional fields.
+Do not reconstruct a binding from a new selection to present an old response.
+
+| Consumer | Identity and precondition |
+| --- | --- |
+| Every window | Match `window` and `generation`, `workspace`, `manifest`, `repository`, `chain`, `worktree`, `branch` and `head`. Check the entire `contributor`, `membership_revision` and `configuration_revision`. |
+| [Preferences and shared settings](workspace-config.md) | Save against the document's own revision with `expected` set to absent or the reviewed revision. The checkout configuration digest cannot replace a document revision. |
+| [Grants](../crates/idle-protocol/src/v1/grants.rs) | Issue a fresh `grant_id` with explicit grantee and scope. Revocation requires the grant's `expected_revision`. Recheck membership and resource permission before use. |
+| [Session registration](../crates/idle-protocol/src/v1/standalone.rs) | Use the bound session mutation with the original request context, session ID and session record's `expected` condition. Registration does not establish runtime control. |
+| [Collectors](collection.md) | The host derives workspace, chain, account and membership revision from the verified binding. Supply the registration's `source_id` and numeric `expected` revision. Intake checks `after` against the saved cursor before advancing to `cursor`. |
+
+Protocol revisions are canonical decimal strings. The collector uses its own
+numeric registration revision. Never compare revisions across these scopes.
+A stale write requires reloading the affected record before the next edit.
+
+For delayed reads the [native helper](../crates/idle-host/src/workspace.rs)
+`Caller::complete_read` takes the current destination selection separately
+from the original `BoundReply`. It checks the complete stamp and revalidates
+against the writer before releasing the payload. The UI must recheck that
+its selection is still current after the await. The
+[interleaving tests](../crates/idle-host/src/tests/workspace/interleaving.rs)
+cover a branch change, detached HEAD, a second live worktree, a return to
+the original branch and a different member using the same window name.
+
+### Schema generation
+
+The host owns these contracts in idle-protocol and idle-coordination. No new
+package is required. Regenerate the checked-in schema from the repository root.
+
+```sh
+cargo run --locked -p idle-protocol --features schema --example export_standalone_schema -- crates/idle-protocol/schemas/standalone-v1.json crates/idle-protocol/schemas/checkout-v1.json crates/idle-protocol/schemas/checkout-reply-v1.json
+cargo test --locked -p idle-host --lib two_windows
+```
+
+## Reviewed changes and retries
+
+When `versions` advertises `reviewed_roster: 1`, use the reviewed form for
+each confirmed recipient. This example changes a pending invitation to
+Editor. It keeps the same invitation ID and deadline, advances the invitation
+revision and leaves the recipient pending. The caller supplies an actual
+request deadline within the next 24 hours in place of the example number.
+
+```json
+{"kind":"roster","data":{"kind":"reviewed","data":{"request_id":"role-27","expires_at":"1798848000000","change":{"kind":"change_invitation_role","data":{"invitation_id":"i1","expected_revision":"1","role":"member"}}}}}
+```
+
+The change can also contain the existing `add`, `manage` or `resend` payload.
+The authenticated recipient can submit the following top-level command to
+accept the revised invitation without opening a second authority.
+
+```json
+{"kind":"accept_reviewed_invitation","data":{"workspace":"workspace","invitation_id":"i1","expected_revision":"2","request_id":"accept-27","expires_at":"1798848000000"}}
+```
+
+When `reviewed_preferences: 1` is advertised, replace `save` with
+`save_reviewed` and add `request_id` and `expires_at` beside `expected`.
+Keep all fields unchanged when replaying. Reviewed changes share the
+workspace mutation key space and 4,096-result limit. The authority checks
+current rights before returning an earlier result. A different account,
+checkout, operation, payload or deadline under a retained key conflicts.
+After a lost reply, submit the same reviewed operation under the original
+account and checkout. If that context is gone, reload the current state
+before deciding on another change. Older unkeyed writes require readback.

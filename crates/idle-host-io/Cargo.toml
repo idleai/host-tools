@@ -13,6 +13,7 @@ categories = ["development-tools"]
 
 [features]
 async = ["dep:tokio"]
+git = ["dep:tokio", "tokio/process", "tokio/time"]
 
 [dependencies]
 tokio = { version = "1", features = ["io-util"], optional = true }

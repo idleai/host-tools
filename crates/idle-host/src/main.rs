@@ -1,12 +1,13 @@
 //! Supervised native host. All workspace installations arrive over its private pipe.
 
 use std::{io, time::Duration};
-#[cfg(test)]
-use tempfile as _;
 use tokio_util::sync::CancellationToken;
+#[cfg(test)]
+use {editchain_store as _, tempfile as _};
 use {
     idle_coordination as _, idle_editor_capture as _, idle_history_collector as _,
-    idle_history_native as _, idle_host_io as _, idle_repository as _, serde as _, serde_json as _,
+    idle_history_native as _, idle_host_io as _, idle_protocol as _, idle_repository as _,
+    serde as _, serde_json as _,
 };
 
 fn main() -> io::Result<()> {

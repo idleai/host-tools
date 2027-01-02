@@ -166,3 +166,57 @@ and cached file observations. Account-scoped sharing channels omit
 `workspace_root` and retain their existing authority. EditChain continues to hold
 recorded work and controller results; runtime state and model authentication stay
 with their runtime/credential owners.
+
+## Private member settings
+
+Use the checkout-bound preferences operation to save one member's choices. The
+authority derives the key from the authenticated contributor and account, the
+canonical worktree, and the branch or detached commit. Advancing a branch keeps
+the settings. A different branch has its own document. The workspace authority
+already binds the repository and chain.
+
+A read with `{"kind":"read"}` returns null before the first save. This example
+creates the private document.
+
+```json
+{
+  "kind": "save",
+  "expected": {"kind": "absent"},
+  "value": {
+    "schema_version": 1,
+    "views": {"mine": {"source": "work", "filter": "assigned", "layout": "list"}},
+    "order": ["mine", "all"],
+    "hidden": ["all"],
+    "selected_view": "mine",
+    "groups": {"review": {"types": ["review"]}},
+    "profiles": {"editor": {"model": "local"}},
+    "automations": {"build": "4"}
+  }
+}
+```
+
+Include client built-ins such as `all` in `order`. On save, the authority combines
+ordered IDs with all private and shared view IDs, including definitions omitted
+from the order. If this set is populated, at least one ID must remain visible.
+The optional `selected_view` must name a visible ID in that set. When hiding
+the selection, choose another visible view or clear the selection in the same save.
+
+The client restores the selection after resolving the current definitions and
+built-ins. Only the client can distinguish a stale ordered ID from a built-in.
+If the selection is missing or unavailable, use the first available visible
+view. If an older document or a shared change leaves every available view
+hidden, offer a way to show one. Reads preserve the saved choices and revision.
+
+A successful save returns the document and its new decimal-string revision.
+Replace the whole document using `"expected":{"kind":"revision","value":"1"}`
+for revision one. On conflict, read again and reconcile before saving. After
+a lost reply to `save`, read back the current document before deciding whether
+to retry. For [durable retries](coordination.md#reviewed-changes-and-retries),
+use `save_reviewed` with a unique request ID and a first-receipt deadline.
+An older authority store opens with no private documents.
+
+Only stable IDs and selection criteria belong here. Keep credential values
+and local account bindings in the credential adapter. A stored definition
+grants no access. Resolve each supplied source and check current permissions
+when a view opens. If a source is missing, mark the definition for repair.
+The shared repository snapshot and authored files omit private settings.

@@ -7,6 +7,8 @@ use std::io::{self, Read, Write};
 
 #[cfg(feature = "async")]
 pub mod asynchronous;
+#[cfg(feature = "git")]
+pub mod git;
 
 /// Read one frame, returning `None` only at a clean frame boundary.
 /// # Errors

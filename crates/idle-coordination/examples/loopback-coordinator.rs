@@ -22,8 +22,9 @@ use idle_coordination::{
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 use {
-    blake3 as _, editchain_sync as _, idle_history as _, idle_protocol as _, reqwest as _,
-    russh as _, serde as _, sha2 as _, tempfile as _, thiserror as _, tunnels as _, url as _,
+    blake3 as _, editchain_sync as _, idle_history as _, idle_host_io as _, idle_protocol as _,
+    reqwest as _, russh as _, serde as _, sha2 as _, tempfile as _, thiserror as _, tunnels as _,
+    url as _,
 };
 use {editchain_core as _, editchain_store as _};
 

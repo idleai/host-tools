@@ -2,6 +2,7 @@
 
 mod credentials;
 mod framing;
+pub mod identity;
 pub mod native;
 
 use std::sync::Arc;
@@ -44,6 +45,21 @@ pub const SERVICE_VERSION: u16 = 1;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
 pub enum Command {
+    /// Start a fresh window lifetime.
+    BindWorkspace(idle_protocol::v1::checkout::Selection),
+    /// Dispatch only for the exact originating selection.
+    Bound(Box<idle_protocol::v1::checkout::BoundRequest>),
+    /// Recipient acceptance with a durable request identity.
+    AcceptReviewedInvitation(idle_protocol::v1::checkout::Acceptance),
+    /// The authenticated recipient need not already be a member.
+    AcceptWorkspaceInvitation {
+        /// Intended authority.
+        workspace: idle_protocol::v1::identity::WorkspaceId,
+        /// Reviewed invitation.
+        invitation_id: idle_protocol::v1::identity::InvitationId,
+        /// Reviewed version.
+        expected_revision: idle_protocol::v1::identity::Revision,
+    },
     /// Report all compatibility boundaries before opening history sharing.
     Versions,
     /// Read the currently authorized replacement snapshot.
@@ -194,9 +210,35 @@ impl Service {
                 "service": SERVICE_VERSION, "repository_api": 1, "invitation": 1, "saved_sharing": 1,
                 "discovery": crate::invitation::DISCOVERY_PROTOCOL, "engine_peer": editchain_sync::PEER_VERSION,
                 "tunnels_revision": crate::dev_tunnels::SDK_REVISION,
-                "workspace_configuration": 1,
+                "workspace_configuration": 1, "checkout": 1, "reviewed_roster": 1,
+                "reviewed_preferences": 1,
                 "runtime_transfer": 1,
             })),
+            Command::BindWorkspace(selection) => {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => Err(Error::Cancelled),
+                    result = Box::pin(self.authority.bind_workspace_async(&self.principal, selection)) => value(&result?),
+                }
+            }
+            Command::Bound(request) => tokio::select! {
+                biased;
+                () = cancel.cancelled() => Err(Error::Cancelled),
+                result = Box::pin(self.authority.bound_async(&self.principal, *request)) => result,
+            },
+            Command::AcceptReviewedInvitation(request) => {
+                self.authority.accept_reviewed(&self.principal, request)
+            }
+            Command::AcceptWorkspaceInvitation {
+                workspace,
+                invitation_id,
+                expected_revision,
+            } => self.authority.accept_workspace_invitation(
+                &self.principal,
+                &workspace,
+                invitation_id,
+                expected_revision,
+            ),
             Command::Snapshot => value(&self.authority.snapshot(&self.principal)?),
             Command::WorkspaceConfiguration => value(self.authority.workspace_configuration()?),
             Command::Mutate(request) => value(&self.authority.execute(&self.principal, *request)?),

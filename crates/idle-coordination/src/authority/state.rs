@@ -27,6 +27,8 @@ pub(super) const MAX_DEADLINE_MS: u64 = 86_400_000;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct StoredResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout_scope: Option<String>,
     pub request: Request<Mutation>,
     pub result: ApiResult<MutationResult>,
 }
@@ -37,7 +39,11 @@ pub(super) struct State {
     pub owner: ContributorId,
     pub workspace: Record<Workspace>,
     pub memberships: BTreeMap<String, Record<Membership>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub invitations: BTreeMap<String, Record<idle_protocol::v1::membership::Invitation>>,
     pub configuration: BTreeMap<ConfigurationDocument, Record<ConfigurationValue>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub preferences: BTreeMap<String, Record<idle_protocol::v1::preferences::Preferences>>,
     pub views: BTreeMap<String, Record<ViewDefinition>>,
     pub sessions: BTreeMap<String, Record<Session>>,
     pub hosts: BTreeMap<String, Record<ComputeHost>>,
@@ -48,6 +54,8 @@ pub(super) struct State {
     pub stream: StreamId,
     pub notices: VecDeque<(u64, ChangeNotice)>,
     pub receipts: Vec<StoredResult>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub private_receipts: Vec<super::receipts::PrivateReceipt>,
     pub clock_floor: u64,
     pub handoff: Option<Handoff>,
     #[serde(default)]
@@ -88,7 +96,9 @@ impl State {
                 value: workspace,
             },
             memberships: BTreeMap::from([(owner.0, membership)]),
+            invitations: BTreeMap::new(),
             configuration: BTreeMap::new(),
+            preferences: BTreeMap::new(),
             views: BTreeMap::new(),
             sessions: BTreeMap::new(),
             hosts: BTreeMap::new(),
@@ -99,6 +109,7 @@ impl State {
             stream: StreamId(uuid::Uuid::new_v4().to_string()),
             notices: VecDeque::new(),
             receipts: Vec::new(),
+            private_receipts: Vec::new(),
             clock_floor: 0,
             handoff: None,
             repository_files: None,
@@ -120,6 +131,8 @@ impl State {
         self.validate_binding()?;
         self.resource_revisions.validate()?;
         validate_records(&self.memberships, |value| &value.contributor_id.0)?;
+        validate_records(&self.invitations, |value| &value.id.0)?;
+        super::preferences::validate_saved(self)?;
         validate_records(&self.views, |value| &value.id)?;
         validate_records(&self.sessions, |value| &value.id.0)?;
         validate_records(&self.hosts, |value| &value.id.0)?;
@@ -139,7 +152,11 @@ impl State {
                     || lease.fence.epoch.0 == 0
                     || lease.expires_at <= lease.acquired_at
             })
-            || self.receipts.len() > MAX_RECEIPTS
+            || self
+                .receipts
+                .len()
+                .saturating_add(self.private_receipts.len())
+                > MAX_RECEIPTS
             || self.notices.len() > MAX_NOTICES
             || self.memberships.get(&self.owner.0).is_none_or(|record| {
                 record.value.role != Role::Owner || record.value.status != MembershipStatus::Active

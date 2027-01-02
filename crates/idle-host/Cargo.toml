@@ -18,12 +18,14 @@ idle-history-collector = { path = "../idle-history-collector" }
 idle-history-native = { path = "../idle-history-native" }
 idle-host-io = { path = "../idle-host-io", features = ["async"] }
 idle-repository = { path = "../idle-repository" }
+idle-protocol = { path = "../idle-protocol" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 
 [dev-dependencies]
+editchain-store = { registry = "idle-editchain", version = ">=0.1.0, <1.0.0" }
 tempfile = "3"
 
 [lints]

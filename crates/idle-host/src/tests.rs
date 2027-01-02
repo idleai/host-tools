@@ -246,3 +246,5 @@ fn check(condition: bool, message: &str) -> io::Result<()> {
         Err(io::Error::other(message.to_owned()))
     }
 }
+
+mod workspace;

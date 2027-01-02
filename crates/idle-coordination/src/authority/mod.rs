@@ -2,12 +2,17 @@
 
 mod access;
 pub mod adoption;
+mod checkout;
+pub(crate) use checkout::DispatchReply;
 mod control;
 mod mutation;
+mod preferences;
 mod presence;
+mod receipts;
 mod recovery;
 mod repository;
 mod resources;
+mod roster;
 pub(crate) mod runner;
 pub mod runtime_transfer;
 mod sessions;
@@ -25,6 +30,7 @@ use std::{
 use idle_protocol::v1::{
     ApiVersion,
     api::{ApiResult, ErrorCode, Request, Response},
+    checkout::Binding,
     identity::{ContributorId, ContributorIdentity},
     sessions::RuntimeBinding,
     standalone::{ChangeNotice, Mutation, MutationResult, Presence},
@@ -38,7 +44,7 @@ use crate::{
 };
 
 use self::{
-    state::{MAX_DEADLINE_MS, MAX_RECEIPTS, STATE_KEY, State, StoredResult},
+    state::{MAX_DEADLINE_MS, STATE_KEY, State, StoredResult},
     validation::{Checked, failure, require},
 };
 
@@ -71,6 +77,7 @@ pub struct Authority {
     persisted: Vec<u8>,
     presence: BTreeMap<String, Presence>,
     faulted: bool,
+    windows: BTreeMap<String, (Binding, Option<uuid::Uuid>)>,
     repository: Option<crate::workspace_config::RepositoryFiles>,
 }
 
@@ -119,6 +126,7 @@ impl Authority {
             presence: BTreeMap::new(),
             faulted: false,
             repository: None,
+            windows: BTreeMap::new(),
         })
     }
 
@@ -132,6 +140,15 @@ impl Authority {
         &mut self,
         principal: &Principal,
         request: Request<Mutation>,
+    ) -> Result<Response<MutationResult>> {
+        self.execute_scoped(principal, request, None)
+    }
+
+    fn execute_scoped(
+        &mut self,
+        principal: &Principal,
+        request: Request<Mutation>,
+        binding: Option<&Binding>,
     ) -> Result<Response<MutationResult>> {
         self.healthy()?;
         let now = self.now()?;
@@ -147,7 +164,7 @@ impl Authority {
             {
                 self.refresh_repository()?;
             }
-            self.execute_authenticated(principal, request, now)?
+            self.execute_authenticated(principal, request, now, binding)?
         };
         Ok(Response {
             api_version: ApiVersion::V1,
@@ -173,18 +190,25 @@ impl Authority {
         principal: &Principal,
         request: Request<Mutation>,
         now: u64,
+        binding: Option<&Binding>,
     ) -> Result<ApiResult<MutationResult>> {
+        let checkout_scope = binding.map(checkout::scope_digest).transpose()?;
+        if self.state.has_private_request(&request.context.key()) {
+            return Ok(ApiResult::Failure(failure(ErrorCode::IdempotencyConflict)));
+        }
         if let Some(previous) = self
             .state
             .receipts
             .iter()
             .find(|stored| stored.request.context.key() == request.context.key())
         {
-            return Ok(if previous.request == request {
-                previous.result.clone()
-            } else {
-                ApiResult::Failure(failure(ErrorCode::IdempotencyConflict))
-            });
+            return Ok(
+                if previous.request == request && previous.checkout_scope == checkout_scope {
+                    previous.result.clone()
+                } else {
+                    ApiResult::Failure(failure(ErrorCode::IdempotencyConflict))
+                },
+            );
         }
         if self.state.handoff.is_some() || self.state.runtime_transfer.is_some() {
             return Err(Error::Conflict);
@@ -195,14 +219,7 @@ impl Authority {
             return Ok(ApiResult::Failure(failure(ErrorCode::RequestExpired)));
         }
         let mut next = self.state.clone();
-        next.receipts.retain(|stored| {
-            stored.request.context.expires_at.0 > now
-                || self
-                    .state
-                    .session_journal
-                    .retains(&stored.request.context.key())
-        });
-        if next.receipts.len() >= MAX_RECEIPTS {
+        if next.reserve_receipt(now).is_err() {
             return Ok(ApiResult::Failure(failure(ErrorCode::RateLimited)));
         }
         let original = next.clone();
@@ -227,6 +244,7 @@ impl Authority {
         };
         next.clock_floor = now;
         next.receipts.push(StoredResult {
+            checkout_scope,
             request,
             result: result.clone(),
         });
@@ -235,8 +253,9 @@ impl Authority {
             return Ok(ApiResult::Failure(failure(ErrorCode::RateLimited)));
         }
         if let Some(write) = file_write {
-            self.commit_repository(next, bytes, write)?;
+            self.commit_repository(next, bytes, write, binding)?;
         } else {
+            self.verify_checkout(binding)?;
             self.commit_serialized(next, bytes)?;
         }
         Ok(result)
@@ -273,7 +292,36 @@ impl Authority {
         }
     }
 
-    fn now(&self) -> Result<u64> {
+    pub(crate) fn workspace_id(&self) -> &idle_protocol::v1::identity::WorkspaceId {
+        &self.state.workspace.value.id
+    }
+
+    pub(crate) fn accept_reviewed(
+        &mut self,
+        principal: &Principal,
+        request: idle_protocol::v1::checkout::Acceptance,
+    ) -> Result<serde_json::Value> {
+        use idle_protocol::v1::{
+            membership::MembershipCommand,
+            roster::{RosterChange, RosterCommand},
+        };
+        if self.workspace_id() != &request.workspace {
+            return Err(Error::Forbidden);
+        }
+        self.roster(
+            principal,
+            RosterCommand::Reviewed {
+                request_id: request.request_id,
+                expires_at: request.expires_at,
+                change: RosterChange::Manage(MembershipCommand::AcceptInvitation {
+                    invitation_id: request.invitation_id,
+                    expected_revision: request.expected_revision,
+                }),
+            },
+        )
+    }
+
+    pub(crate) fn now(&self) -> Result<u64> {
         let now = self.clock.now_ms()?;
         Ok(self.observed_time.fetch_max(now, Ordering::SeqCst).max(now))
     }
