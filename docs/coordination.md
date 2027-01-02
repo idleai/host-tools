@@ -419,6 +419,36 @@ own [source identity and registration revision](collection.md) over a trusted
 host channel. Session registration and grants use the same bound mutation
 envelope as shared settings.
 
+### Workspace and revision fields for consumers
+
+The [checkout request schema](../crates/idle-protocol/schemas/checkout-v1.json)
+and [request fixture](../crates/idle-protocol/tests/fixtures/checkout_request.json)
+define version 1. Keep the whole original binding, including optional fields.
+Do not reconstruct a binding from a new selection to present an old response.
+
+| Consumer | Identity and precondition |
+| --- | --- |
+| Every window | Match `window` and `generation`, `workspace`, `manifest`, `repository`, `chain`, `worktree`, `branch` and `head`. Check the entire `contributor`, `membership_revision` and `configuration_revision`. |
+| [Preferences and shared settings](workspace-config.md) | Save against the document's own revision with `expected` set to absent or the reviewed revision. The checkout configuration digest cannot replace a document revision. |
+| [Grants](../crates/idle-protocol/src/v1/grants.rs) | Issue a fresh `grant_id` with explicit grantee and scope. Revocation requires the grant's `expected_revision`. Recheck membership and resource permission before use. |
+| [Session registration](../crates/idle-protocol/src/v1/standalone.rs) | Use the bound session mutation with the original request context, session ID and session record's `expected` condition. Registration does not establish runtime control. |
+| [Collectors](collection.md) | The host derives workspace, chain, account and membership revision from the verified binding. Supply the registration's `source_id` and numeric `expected` revision. Intake checks `after` against the saved cursor before advancing to `cursor`. |
+
+Protocol revisions are canonical decimal strings. The collector uses its own
+numeric registration revision. Never compare revisions across these scopes.
+A stale write requires reloading the affected record before the next edit.
+
+For delayed reads the [native helper](../crates/idle-host/src/workspace.rs)
+`Caller::complete_read` takes the current destination selection separately
+from the original `BoundReply`. It checks the complete stamp and revalidates
+against the writer before releasing the payload. The UI must recheck that
+its selection is still current after the await. The
+[interleaving tests](../crates/idle-host/src/tests/workspace/interleaving.rs)
+cover a branch change, detached HEAD, a second live worktree, a return to
+the original branch and a different member using the same window name.
+
+### Schema generation
+
 The host owns these contracts in idle-protocol and idle-coordination. No new
 package is required. Regenerate the checked-in schema from the repository root.
 

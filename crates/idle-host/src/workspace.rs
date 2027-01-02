@@ -11,7 +11,7 @@ use idle_coordination::{
 use idle_history_collector::sources::{
     SourceContext, SourceError, SourceRequest, Sources, VersionedReply, VersionedRequest,
 };
-use idle_protocol::v1::checkout::{Binding, BoundRequest, Operation};
+use idle_protocol::v1::checkout::{Binding, BoundReply, BoundRequest, Operation};
 use tokio_util::sync::CancellationToken;
 
 /// The host selects the connection independently of adapter payloads.
@@ -43,6 +43,38 @@ impl std::fmt::Display for IntakeError {
 impl std::error::Error for IntakeError {}
 
 impl Caller<'_> {
+    async fn validate(&self, service: &mut Service, binding: &Binding) -> Result<(), Error> {
+        let check = Command::Bound(Box::new(BoundRequest {
+            binding: binding.clone(),
+            operation: Operation::Validate,
+        }));
+        let _confirmed = match self {
+            Self::Local => service.call(check, &CancellationToken::new()).await,
+            Self::Member(connection) => connection.call(service, check).await,
+        }?;
+        Ok(())
+    }
+
+    /// Release a delayed read only to its originating selection. Supply the
+    /// destination window's current binding independently of the original reply.
+    /// The caller must also discard the result if the window changes while awaiting.
+    ///
+    /// # Errors
+    /// Refuses a different destination, expired login, revoked membership or
+    /// changed checkout, even if the window has not yet observed the change.
+    pub async fn complete_read<T>(
+        &self,
+        service: &mut Service,
+        selected: &Binding,
+        reply: BoundReply<T>,
+    ) -> Result<T, Error> {
+        if selected != &reply.binding {
+            return Err(Error::Conflict);
+        }
+        self.validate(service, selected).await?;
+        Ok(reply.result)
+    }
+
     /// Recheck the original binding and the host's source permission immediately
     /// before admission. The policy must verify the authenticated account, its
     /// read scope and the requested action against current host-owned grants.
@@ -57,15 +89,9 @@ impl Caller<'_> {
         request: VersionedRequest,
         authorized: impl FnOnce(&Binding, &SourceRequest) -> bool,
     ) -> Result<VersionedReply, IntakeError> {
-        let check = Command::Bound(Box::new(BoundRequest {
-            binding: binding.clone(),
-            operation: Operation::Validate,
-        }));
-        let _confirmed = match self {
-            Self::Local => service.call(check, &CancellationToken::new()).await,
-            Self::Member(connection) => connection.call(service, check).await,
-        }
-        .map_err(IntakeError::Authority)?;
+        self.validate(service, binding)
+            .await
+            .map_err(IntakeError::Authority)?;
         if !authorized(binding, &request.request) {
             if let Self::Member(connection) = self {
                 connection.record_source(binding, Outcome::Refused(Error::Forbidden));
