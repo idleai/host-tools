@@ -153,13 +153,19 @@ counters! {
 }
 
 /// Identity in an external authentication namespace, with no credentials.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ExternalIdentity {
     /// Stable issuer namespace, such as a local peer-key authority or an SSO issuer.
     pub issuer: String,
     /// Immutable subject at that issuer, not a mutable display name.
     pub subject: String,
+}
+
+impl fmt::Debug for ExternalIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExternalIdentity").finish_non_exhaustive()
+    }
 }
 
 /// Public contributor directory entry, scoped by the enclosing workspace.

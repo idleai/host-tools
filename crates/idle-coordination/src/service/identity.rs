@@ -2,11 +2,13 @@
 //! a verified subject. The directory maps that subject to a workspace contributor.
 //! Credentials, assertions, provider groups and role claims stay outside commands.
 
+mod audit;
 use super::{Command, Service};
 use crate::{
     Error, Result,
-    authority::{Principal, validation},
+    authority::{Authority, DispatchReply, Principal, validation},
 };
+pub use audit::{AuditEvent, AuditSink, OperationKind, Outcome};
 use idle_protocol::v1::identity::{
     ContributorId, ContributorIdentity, ExternalIdentity, Timestamp, WorkspaceId,
 };
@@ -25,7 +27,7 @@ pub enum Protocol {
 
 /// Trusted provider registration. Keep the realm stable across client restarts.
 /// Separate tenants or relying parties with different subject namespaces.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct Provider {
     /// Authentication scheme.
     pub protocol: Protocol,
@@ -33,6 +35,14 @@ pub struct Provider {
     pub issuer: String,
     /// Host-configured identity namespace within this issuer.
     pub realm: String,
+    /// Expected client ID or service provider audience for this relying party.
+    pub audience: String,
+}
+
+impl std::fmt::Debug for Provider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Provider").finish_non_exhaustive()
+    }
 }
 
 impl Provider {
@@ -42,17 +52,36 @@ impl Provider {
     /// # Errors
     /// Refuses blank or oversized identifiers and control characters.
     pub fn identity(&self, subject: &str) -> Result<ExternalIdentity> {
+        for part in [
+            self.issuer.as_str(),
+            self.realm.as_str(),
+            self.audience.as_str(),
+            subject,
+        ] {
+            validate(part)?;
+        }
         let (scheme, other) = match &self.protocol {
-            Protocol::Oidc => ("oidc", None),
+            Protocol::Oidc => {
+                let url = url::Url::parse(&self.issuer).map_err(|_error| Error::Invalid)?;
+                if url.scheme() != "https"
+                    || !url.has_host()
+                    || url.query().is_some()
+                    || url.fragment().is_some()
+                    || !url.username().is_empty()
+                    || url.password().is_some()
+                    || !subject.is_ascii()
+                    || subject.len() > 255
+                {
+                    return Err(Error::Invalid);
+                }
+                ("oidc", None)
+            }
             Protocol::Saml => ("saml", None),
             Protocol::Other(name) => {
                 validate(name)?;
                 ("other", Some(name))
             }
         };
-        for part in [self.issuer.as_str(), self.realm.as_str(), subject] {
-            validate(part)?;
-        }
         let namespace = serde_json::to_vec(&(scheme, other, &self.issuer, &self.realm))?;
         Ok(ExternalIdentity {
             issuer: format!("sso:v1:{}", blake3::hash(&namespace).to_hex()),
@@ -70,14 +99,19 @@ fn validate(value: &str) -> Result<()> {
 
 /// Output of an authentication library after provider-specific checks.
 /// Construct only from a verified connection. No wire representation.
-#[derive(Debug)]
 pub struct VerifiedSubject {
-    /// Actual issuer reported by the verifier.
-    pub issuer: String,
+    /// Actual verified issuer, protocol, realm and selected recipient.
+    pub provider: Provider,
     /// Stable subject within this provider's realm.
     pub subject: String,
     /// Exclusive authority-clock deadline in Unix milliseconds.
     pub expires_at: Timestamp,
+}
+
+impl std::fmt::Debug for VerifiedSubject {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VerifiedSubject").finish_non_exhaustive()
+    }
 }
 
 /// The adapter belongs to the trusted host and is tied to one connection.
@@ -110,10 +144,9 @@ pub trait ContributorDirectory: Send + Sync {
 /// Authenticated workspace caller, supplied by a trusted embedding adapter.
 /// Every operation obtains a fresh identity and checks the local directory.
 pub struct Connection<'a> {
-    /// The provider for the authenticated transport.
-    pub provider: &'a dyn IdentityProvider,
-    /// Workspace-aware, verified identity links.
-    pub directory: &'a dyn ContributorDirectory,
+    provider: &'a dyn IdentityProvider,
+    directory: &'a dyn ContributorDirectory,
+    audit: &'a dyn AuditSink,
 }
 
 impl std::fmt::Debug for Connection<'_> {
@@ -122,18 +155,35 @@ impl std::fmt::Debug for Connection<'_> {
     }
 }
 
-impl Connection<'_> {
-    fn principal(&self, service: &Service) -> Result<Principal> {
-        let workspace = service.authority.workspace_id();
+impl<'a> Connection<'a> {
+    /// Attach a trusted session, workspace directory and bounded audit sink.
+    #[must_use]
+    pub fn new(
+        provider: &'a dyn IdentityProvider,
+        directory: &'a dyn ContributorDirectory,
+        audit: &'a dyn AuditSink,
+    ) -> Self {
+        Self {
+            provider,
+            directory,
+            audit,
+        }
+    }
+
+    fn principal(&self, authority: &Authority) -> Result<Principal> {
+        let workspace = authority.workspace_id();
         let registered = self.provider.provider();
         let verified = self.provider.verified_subject(workspace)?;
-        if verified.issuer != registered.issuer {
+        if &verified.provider != registered {
             return Err(Error::Forbidden);
+        }
+        if verified.expires_at.0 <= authority.now()? {
+            return Err(Error::Expired);
         }
         let authenticated_as = registered.identity(&verified.subject)?;
         let contributor_id = self.directory.resolve(workspace, &authenticated_as)?;
         validate(&contributor_id.0)?;
-        if verified.expires_at.0 <= service.authority.now()? {
+        if verified.expires_at.0 <= authority.now()? {
             return Err(Error::Expired);
         }
         Ok(Principal {
@@ -151,20 +201,46 @@ impl Connection<'_> {
     /// # Errors
     /// Returns authentication, membership, revision and persistence failures.
     pub async fn call(&self, service: &mut Service, command: Command) -> Result<Value> {
-        let principal = self.principal(service)?;
+        let mut audit = audit::Pending::new(self.audit, service.authority.workspace_id(), &command);
+        let result = match self.principal(&service.authority) {
+            Ok(principal) => {
+                audit.identify(&principal.contributor.contributor_id);
+                self.dispatch(&mut service.authority, &principal, command)
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        audit.complete(&result);
+        result.map(DispatchReply::into_value)
+    }
+
+    async fn dispatch(
+        &self,
+        authority: &mut Authority,
+        principal: &Principal,
+        command: Command,
+    ) -> Result<DispatchReply> {
+        let recheck = |current: &Authority| {
+            if self.principal(current)?.contributor != principal.contributor {
+                return Err(Error::Forbidden);
+            }
+            Ok(())
+        };
         if let Command::BindWorkspace(selection) = command {
             return super::value(
-                &service
-                    .authority
-                    .bind_workspace_async(&principal, selection)
+                &authority
+                    .bind_checked(principal, selection, recheck)
                     .await?,
-            );
+            )
+            .map(DispatchReply::Returned);
         }
         if let Command::Bound(request) = command {
-            return service.authority.bound_async(&principal, *request).await;
+            return authority.bound_checked(principal, *request, recheck).await;
         }
         if let Command::AcceptReviewedInvitation(request) = command {
-            return service.authority.accept_reviewed(&principal, request);
+            return authority
+                .accept_reviewed(principal, request)
+                .map(DispatchReply::Returned);
         }
         if let Command::AcceptWorkspaceInvitation {
             workspace,
@@ -172,12 +248,14 @@ impl Connection<'_> {
             expected_revision,
         } = command
         {
-            return service.authority.accept_workspace_invitation(
-                &principal,
-                &workspace,
-                invitation_id,
-                expected_revision,
-            );
+            return authority
+                .accept_workspace_invitation(
+                    principal,
+                    &workspace,
+                    invitation_id,
+                    expected_revision,
+                )
+                .map(DispatchReply::Returned);
         }
         Err(Error::Forbidden)
     }

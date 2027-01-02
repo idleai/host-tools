@@ -1,4 +1,4 @@
-use super::{Authority, Principal, mutation, validation};
+use super::{ApiResult, Authority, Principal, mutation, validation};
 use crate::{Error, Result};
 use idle_host_io::git::{LIST_LIMIT, READ_TIMEOUT, VALUE_LIMIT, run};
 use idle_protocol::v1::checkout::{Binding, BoundRequest, Operation, Selection};
@@ -113,6 +113,20 @@ async fn location(root: &Path, branch: &str) -> Result<Value> {
     Ok(json!({"occupied":null}))
 }
 
+// Retain the typed decision when a refusal is a normal wire reply.
+pub(crate) enum DispatchReply {
+    Returned(Value),
+    MutationRefused(Value),
+}
+
+impl DispatchReply {
+    pub(crate) fn into_value(self) -> Value {
+        match self {
+            Self::Returned(value) | Self::MutationRefused(value) => value,
+        }
+    }
+}
+
 impl Authority {
     /// Start a fresh window lifetime using only trusted host and repository state.
     ///
@@ -135,6 +149,15 @@ impl Authority {
         principal: &Principal,
         selection: Selection,
     ) -> Result<Binding> {
+        self.bind_checked(principal, selection, |_| Ok(())).await
+    }
+
+    pub(crate) async fn bind_checked(
+        &mut self,
+        principal: &Principal,
+        selection: Selection,
+        recheck: impl FnOnce(&Self) -> Result<()>,
+    ) -> Result<Binding> {
         if selection.version != 1 {
             return Err(Error::Version);
         }
@@ -150,6 +173,7 @@ impl Authority {
             uuid::Uuid::new_v4().to_string(),
         ))
         .await?;
+        recheck(self)?;
         let _previous = self.windows.insert(key, binding.clone());
         Ok(binding)
     }
@@ -269,14 +293,26 @@ impl Authority {
         principal: &Principal,
         request: BoundRequest,
     ) -> Result<Value> {
-        within_deadline(self.dispatch_bound(principal, request)).await
+        self.bound_checked(principal, request, |_| Ok(()))
+            .await
+            .map(DispatchReply::into_value)
+    }
+
+    pub(crate) async fn bound_checked(
+        &mut self,
+        principal: &Principal,
+        request: BoundRequest,
+        recheck: impl Fn(&Self) -> Result<()>,
+    ) -> Result<DispatchReply> {
+        within_deadline(self.dispatch_bound(principal, request, recheck)).await
     }
 
     async fn dispatch_bound(
         &mut self,
         principal: &Principal,
         request: BoundRequest,
-    ) -> Result<Value> {
+        recheck: impl Fn(&Self) -> Result<()>,
+    ) -> Result<DispatchReply> {
         let BoundRequest { binding, operation } = request;
         if binding.version != 1 {
             return Err(Error::Version);
@@ -288,7 +324,9 @@ impl Authority {
         }
         if matches!(operation, Operation::Close) {
             let _old = self.windows.remove(&key);
-            return Ok(json!({"binding":binding,"result":null}));
+            return Ok(DispatchReply::Returned(
+                json!({"binding":binding,"result":null}),
+            ));
         }
         let current = self
             .resolve(
@@ -301,12 +339,21 @@ impl Authority {
             let _old = self.windows.remove(&key);
             return Err(current.err().unwrap_or(Error::Conflict));
         }
+        // A provider or directory lookup can change while checkout reads are pending.
+        // Reconfirm the caller before entering synchronous authority operations.
+        if let Err(error) = recheck(self) {
+            let _old = self.windows.remove(&key);
+            return Err(error);
+        }
+        let mut mutation_refused = false;
         let result = match operation {
             Operation::Validate | Operation::Close => Value::Null,
             Operation::Snapshot => serde_json::to_value(self.snapshot(principal)?)?,
             Operation::Configuration => serde_json::to_value(self.workspace_configuration()?)?,
             Operation::Mutate(change) => {
-                serde_json::to_value(self.execute_scoped(principal, *change, Some(&binding))?)?
+                let response = self.execute_scoped(principal, *change, Some(&binding))?;
+                mutation_refused = matches!(response.result, ApiResult::Failure(_));
+                serde_json::to_value(response)?
             }
             Operation::Preferences(change) => {
                 let scope = serde_json::to_string(&(
@@ -317,11 +364,19 @@ impl Authority {
                 self.preferences_scoped(principal, &scope, change, Some(&binding))?
             }
             Operation::Roster(change) => self.roster_scoped(principal, change, Some(&binding))?,
-            Operation::Locate(branch) => location(Path::new(&binding.worktree), &branch).await?,
+            Operation::Locate(branch) => {
+                let located = location(Path::new(&binding.worktree), &branch).await?;
+                recheck(self)?;
+                located
+            }
         };
-        Ok(serde_json::to_value(
-            idle_protocol::v1::checkout::BoundReply { binding, result },
-        )?)
+        let reply =
+            serde_json::to_value(idle_protocol::v1::checkout::BoundReply { binding, result })?;
+        Ok(if mutation_refused {
+            DispatchReply::MutationRefused(reply)
+        } else {
+            DispatchReply::Returned(reply)
+        })
     }
 }
 

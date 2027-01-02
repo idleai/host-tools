@@ -6,7 +6,7 @@ use std::path::Path;
 
 /// Current host-verified membership. Construct from the authority's validated binding
 /// for this operation. Never accept these fields from the adapter's wire request.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct SourceContext {
     /// Stable workspace authority ID.
     pub workspace: String,
@@ -20,6 +20,12 @@ pub struct SourceContext {
     pub subject: String,
     /// Current revision of this member's authorization.
     pub membership_revision: u64,
+}
+
+impl std::fmt::Debug for SourceContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SourceContext").finish_non_exhaustive()
+    }
 }
 
 /// Adapter request embedded inside a separately authenticated host operation.

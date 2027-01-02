@@ -5,7 +5,8 @@ use idle_coordination::{
     service::{
         Command, Service,
         identity::{
-            Connection, ContributorDirectory, IdentityProvider, Protocol, Provider, VerifiedSubject,
+            AuditEvent, AuditSink, Connection, ContributorDirectory, IdentityProvider, Outcome,
+            Protocol, Provider, VerifiedSubject,
         },
     },
 };
@@ -14,11 +15,15 @@ use idle_protocol::v1::{
     identity::{ContributorId, ExternalIdentity, Revision, Timestamp, WorkspaceId},
 };
 use serde_json::{Value, json};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 pub(super) struct Login {
     provider: Provider,
-    actual_issuer: String,
+    verified: Provider,
+    audit: Mutex<Vec<Outcome>>,
     subject: String,
     expiry: Timestamp,
 }
@@ -26,22 +31,28 @@ pub(super) struct Login {
 impl Login {
     pub(super) fn new(protocol: Protocol) -> Self {
         let issuer = "https://id.example.org".to_owned();
+        let provider = Provider {
+            protocol,
+            issuer,
+            realm: "product".into(),
+            audience: "workspace-host".into(),
+        };
         Self {
-            provider: Provider {
-                protocol,
-                issuer: issuer.clone(),
-                realm: "product".into(),
-            },
-            actual_issuer: issuer,
+            verified: provider.clone(),
+            provider,
+            audit: Mutex::default(),
             subject: "immutable-42".into(),
             expiry: Timestamp(u64::MAX),
         }
     }
     pub(super) fn connection(&self) -> Connection<'_> {
-        Connection {
-            provider: self,
-            directory: &Directory,
-        }
+        Connection::new(self, &Directory, self)
+    }
+}
+
+impl AuditSink for Login {
+    fn record(&self, event: AuditEvent<'_>) {
+        self.audit.lock().expect("audit lock").push(event.outcome);
     }
 }
 
@@ -54,7 +65,7 @@ impl IdentityProvider for Login {
             return Err(Error::Forbidden);
         }
         Ok(VerifiedSubject {
-            issuer: self.actual_issuer.clone(),
+            provider: self.verified.clone(),
             subject: self.subject.clone(),
             expires_at: self.expiry,
         })
@@ -76,6 +87,15 @@ impl ContributorDirectory for Directory {
         // external invitation still belongs to exactly one provider identity.
         Ok("guest".into())
     }
+}
+
+async fn open_service() -> TestResult<(tempfile::TempDir, Service)> {
+    let directory = tempfile::tempdir()?;
+    let root = directory.path().join("checkout");
+    std::fs::create_dir(&root)?;
+    git(&root, &["init", "-b", "main"])?;
+    let service = configuration(directory.path())?.open().await?;
+    Ok((directory, service))
 }
 
 fn deadline() -> TestResult<String> {
@@ -127,6 +147,7 @@ pub(super) async fn enroll(
     let confirm = reviewed("2")?;
     let mut other = Login::new(login.provider.protocol.clone());
     other.provider.realm = "another-tenant".into();
+    other.verified.clone_from(&other.provider);
     equal(
         &other.connection().call(service, confirm.clone()).await,
         &Err(Error::Forbidden),
@@ -155,11 +176,7 @@ async fn verified_recipient_uses_one_authority_for_each_protocol() -> TestResult
         Protocol::Saml,
         Protocol::Other("workforce".into()),
     ] {
-        let directory = tempfile::tempdir()?;
-        let root = directory.path().join("checkout");
-        std::fs::create_dir(&root)?;
-        git(&root, &["init", "-b", "main"])?;
-        let mut service = configuration(directory.path())?.open().await?;
+        let (_directory, mut service) = open_service().await?;
         let owner = bind(&mut service, "owner").await?;
         let mut login = Login::new(protocol);
         let binding = enroll(&mut service, &owner, &login).await?;
@@ -200,18 +217,31 @@ async fn verified_recipient_uses_one_authority_for_each_protocol() -> TestResult
             "expired identity",
         )?;
         login.expiry = Timestamp(u64::MAX);
-        login.actual_issuer.push('/');
+        login.verified.issuer.push('/');
         equal(
             &login.connection().call(&mut service, select()).await,
             &Err(Error::Forbidden),
             "exact issuer",
         )?;
-        login.actual_issuer.clone_from(&login.provider.issuer);
+        login.verified.clone_from(&login.provider);
         login.subject = "unlinked".into();
         equal(
             &login.connection().call(&mut service, select()).await,
             &Err(Error::Forbidden),
             "unlinked subject",
+        )?;
+        let audit = login.audit.lock().map_err(|_poison| Error::Storage)?;
+        check(
+            audit.contains(&Outcome::Returned),
+            "successful dispatch audited",
+        )?;
+        check(
+            audit.contains(&Outcome::Refused(Error::Expired)),
+            "expiry audited",
+        )?;
+        check(
+            audit.contains(&Outcome::Refused(Error::Forbidden)),
+            "refusal audited",
         )?;
     }
     Ok(())
@@ -231,5 +261,216 @@ fn same_subject_in_distinct_protocols_is_not_an_account_link() -> TestResult {
         oidc.provider.identity(" ").is_err(),
         "blank subjects rejected",
     )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn provider_registration_is_checked_before_directory_lookup() -> TestResult {
+    struct Unavailable;
+    impl ContributorDirectory for Unavailable {
+        fn resolve(
+            &self,
+            _workspace: &WorkspaceId,
+            _identity: &ExternalIdentity,
+        ) -> Result<ContributorId> {
+            Err(Error::Storage)
+        }
+    }
+    let (_directory, mut service) = open_service().await?;
+    for field in ["protocol", "issuer", "realm", "audience", "expired"] {
+        let mut login = Login::new(Protocol::Oidc);
+        match field {
+            "protocol" => login.verified.protocol = Protocol::Saml,
+            "issuer" => login.verified.issuer.push('/'),
+            "realm" => login.verified.realm = "another".into(),
+            "audience" => login.verified.audience = "another".into(),
+            _ => login.expiry = Timestamp(0),
+        }
+        let expected = if field == "expired" {
+            Error::Expired
+        } else {
+            Error::Forbidden
+        };
+        let result = Connection::new(&login, &Unavailable, &login)
+            .call(&mut service, select())
+            .await;
+        equal(&result, &Err(expected), field)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn provider_validation_and_private_diagnostics() -> TestResult {
+    let mut login = Login::new(Protocol::Oidc);
+    let verified = login.verified_subject(&"workspace".into())?;
+    let account = login.provider.identity(&verified.subject)?;
+    let message = format!("{verified:?} {account:?} {:?}", login.provider);
+    for private in [
+        &verified.subject,
+        &login.provider.issuer,
+        &login.provider.realm,
+        &login.provider.audience,
+    ] {
+        check(
+            !message.contains(private),
+            "private identity omitted from diagnostics",
+        )?;
+    }
+    check(
+        login.provider.identity(&"x".repeat(256)).is_err(),
+        "OIDC subject length",
+    )?;
+    check(
+        login.provider.identity("café").is_err(),
+        "OIDC ASCII subject",
+    )?;
+    let mut another_client = login.provider.clone();
+    another_client.audience = "second-client".into();
+    equal(
+        &another_client.identity(&login.subject)?,
+        &account,
+        "audience checks preserve existing directory keys in a shared realm",
+    )?;
+    for issuer in [
+        "http://id.example.org",
+        "https://id.example.org?q=test",
+        "https://id.example.org/#a",
+    ] {
+        login.provider.issuer = issuer.into();
+        check(
+            login.provider.identity("account").is_err(),
+            "OIDC issuer format",
+        )?;
+    }
+    let mut saml = Login::new(Protocol::Saml);
+    saml.provider.issuer = "urn:example:issuer".into();
+    check(
+        saml.provider.identity("café").is_ok(),
+        "SAML persistent subject",
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_expiry_during_resolution_stops_the_write() -> TestResult {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Rotating<'a> {
+        login: &'a Login,
+        checked: AtomicBool,
+    }
+    impl IdentityProvider for Rotating<'_> {
+        fn provider(&self) -> &Provider {
+            self.login.provider()
+        }
+        fn verified_subject(&self, workspace: &WorkspaceId) -> Result<VerifiedSubject> {
+            let mut verified = self.login.verified_subject(workspace)?;
+            if self.checked.swap(true, Ordering::SeqCst) {
+                verified.expires_at = Timestamp(0);
+            }
+            Ok(verified)
+        }
+    }
+    let (_directory, mut service) = open_service().await?;
+    let owner = bind(&mut service, "owner").await?;
+    let login = Login::new(Protocol::Oidc);
+    let binding = enroll(&mut service, &owner, &login).await?;
+    let timed = Rotating {
+        login: &login,
+        checked: AtomicBool::new(false),
+    };
+    let save = serde_json::from_value(
+        json!({"kind":"bound","data":{"binding":binding,"operation":{
+            "kind":"preferences","data":{"kind":"save","expected":{"kind":"absent"},"value":{"schema_version":1}}
+        }}}),
+    )?;
+    let pending = Connection::new(&timed, &Directory, &login);
+    equal(
+        &pending.call(&mut service, save).await,
+        &Err(Error::Expired),
+        "expired before dispatch",
+    )?;
+    let current = login.connection().call(&mut service, select()).await?;
+    let read = serde_json::from_value(
+        json!({"kind":"bound","data":{"binding":current,"operation":{"kind":"preferences","data":{"kind":"read"}}}}),
+    )?;
+    let result = login.connection().call(&mut service, read).await?;
+    check(
+        result.get("result").is_some_and(Value::is_null),
+        "no write after expiry",
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn returned_mutation_failure_is_audited_as_refused() -> TestResult {
+    let (_directory, mut service) = open_service().await?;
+    let owner = bind(&mut service, "owner").await?;
+    let login = Login::new(Protocol::Oidc);
+    let binding = enroll(&mut service, &owner, &login).await?;
+    let change = json!({
+        "api_version":"1",
+        "context":{"workspace_id":"workspace","request_id":"expired-change",
+                   "contributor":binding.contributor,"expires_at":"0"},
+        "control_fence":null,
+        "body":{"kind":"configuration","data":{"document":"Settings","change":{
+            "expected":{"kind":"absent"},"value":{"schema_version":1,"json":"{}"}
+        }}}
+    });
+    let command = serde_json::from_value(json!({
+        "kind":"bound","data":{"binding":binding,"operation":{"kind":"mutate","data":change}}
+    }))?;
+    let reply = login.connection().call(&mut service, command).await?;
+    equal(
+        reply.pointer("/result/result/status"),
+        Some(&json!("failure")),
+        "domain refusal",
+    )?;
+    let audit = login.audit.lock().map_err(|_poison| Error::Storage)?;
+    equal(
+        audit.last(),
+        Some(&Outcome::MutationRefused),
+        "refusal recorded",
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn changed_directory_link_prevents_binding_after_resolution() -> TestResult {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct ChangedLink(AtomicBool);
+    impl ContributorDirectory for ChangedLink {
+        fn resolve(
+            &self,
+            workspace: &WorkspaceId,
+            identity: &ExternalIdentity,
+        ) -> Result<ContributorId> {
+            if self.0.swap(true, Ordering::SeqCst) {
+                return Ok("another-member".into());
+            }
+            Directory.resolve(workspace, identity)
+        }
+    }
+
+    let (_directory, mut service) = open_service().await?;
+    let owner = bind(&mut service, "owner").await?;
+    let login = Login::new(Protocol::Saml);
+    let binding = enroll(&mut service, &owner, &login).await?;
+    let links = ChangedLink(AtomicBool::new(false));
+    let changing = Connection::new(&login, &links, &login);
+    equal(
+        &changing.call(&mut service, select()).await,
+        &Err(Error::Forbidden),
+        "a new directory assignment invalidates the pending selection",
+    )?;
+    let original = serde_json::from_value(json!({
+        "kind":"bound","data":{"binding":binding,"operation":{"kind":"validate"}}
+    }))?;
+    equal(
+        &login.connection().call(&mut service, original).await,
+        &Err(Error::Conflict),
+        "an interrupted replacement does not restore the old window",
+    )?;
+    let _fresh = login.connection().call(&mut service, select()).await?;
     Ok(())
 }

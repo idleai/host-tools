@@ -35,6 +35,29 @@ fn fixture<T: DeserializeOwned + Serialize>(source: &str) -> T {
 }
 
 #[test]
+fn checkout_debug_omits_private_context_and_payloads() {
+    use crate::v1::checkout::{BoundReply, BoundRequest};
+
+    let request = fixture::<BoundRequest>(include_str!("../tests/fixtures/checkout_request.json"));
+    let reply = BoundReply {
+        binding: request.binding.clone(),
+        result: "private-payload",
+    };
+    let debug = format!("{request:?} {:?} {reply:?}", request.binding);
+    for private in [
+        "/work/project",
+        "member-account",
+        "selection-2",
+        "private-payload",
+    ] {
+        assert!(
+            !debug.contains(private),
+            "checkout debug included private data"
+        );
+    }
+}
+
+#[test]
 fn published_wire_fixtures_round_trip() {
     drop(fixture::<Request<Command>>(INPUT));
     drop(fixture::<Response<CommandResult>>(RECEIPT));

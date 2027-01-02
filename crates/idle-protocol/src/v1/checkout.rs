@@ -20,7 +20,7 @@ pub struct Selection {
 }
 
 /// A private response correlation stamp. Never grants access.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
@@ -52,6 +52,12 @@ pub struct Binding {
     pub head: Option<String>,
 }
 
+impl std::fmt::Debug for Binding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Binding").finish_non_exhaustive()
+    }
+}
+
 /// Operation requiring a current checkout.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -76,7 +82,7 @@ pub enum Operation {
 }
 
 /// Submit the original stamp unchanged with each operation.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct BoundRequest {
@@ -86,8 +92,14 @@ pub struct BoundRequest {
     pub operation: Operation,
 }
 
+impl std::fmt::Debug for BoundRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BoundRequest").finish_non_exhaustive()
+    }
+}
+
 /// The result of a successful checkout call. Match the stamp before using the payload.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct BoundReply<T> {
@@ -95,6 +107,12 @@ pub struct BoundReply<T> {
     pub binding: Binding,
     /// Result of the corresponding operation.
     pub result: T,
+}
+
+impl<T> std::fmt::Debug for BoundReply<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BoundReply").finish_non_exhaustive()
+    }
 }
 
 /// Private roster available to authorized managers.

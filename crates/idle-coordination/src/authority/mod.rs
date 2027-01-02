@@ -3,6 +3,7 @@
 mod access;
 pub mod adoption;
 mod checkout;
+pub(crate) use checkout::DispatchReply;
 mod control;
 mod mutation;
 mod preferences;
