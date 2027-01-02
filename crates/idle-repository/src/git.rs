@@ -4,12 +4,12 @@ mod remote;
 #[cfg(test)]
 mod tests;
 
-use std::{collections::BTreeMap, io, path::Path, process::Stdio, time::Duration};
+use std::{collections::BTreeMap, io, path::Path};
 
+use idle_host_io::git::{LIST_LIMIT, VALUE_LIMIT, run};
 use idle_protocol::v1::repository::{
     GitAuthor, GitCheckout, ReadReport, ReadState, WorktreeStatus,
 };
-use tokio::{io::AsyncReadExt, process::Command, time::timeout};
 
 pub(crate) use remote::GithubRemote;
 
@@ -140,10 +140,10 @@ async fn status(root: &Path) -> io::Result<WorktreeStatus> {
             "--untracked-files=normal",
             "--ignore-submodules=all",
         ],
-        1024 * 1024,
+        LIST_LIMIT,
     )
     .await?;
-    if !output.success {
+    if !output.status.success() {
         return Err(io::Error::other("Git worktree status is unavailable."));
     }
     parse_status(&output.bytes)
@@ -201,10 +201,10 @@ async fn authors(root: &Path) -> io::Result<(Vec<GitAuthor>, bool)> {
             "HEAD",
             "--",
         ],
-        1024 * 1024,
+        LIST_LIMIT,
     )
     .await?;
-    if !output.success {
+    if !output.status.success() {
         return Err(io::Error::other("Git authors are unavailable."));
     }
     let fields = output.bytes.split(|byte| *byte == 0).collect::<Vec<_>>();
@@ -245,8 +245,8 @@ async fn required(root: &Path, args: &[&str]) -> io::Result<String> {
 }
 
 async fn optional(root: &Path, args: &[&str]) -> io::Result<Option<String>> {
-    let output = run(root, args, 32 * 1024).await?;
-    if !output.success {
+    let output = run(root, args, VALUE_LIMIT).await?;
+    if !output.status.success() {
         return Ok(None);
     }
     let text = String::from_utf8(output.bytes)
@@ -258,62 +258,4 @@ async fn optional(root: &Path, args: &[&str]) -> io::Result<Option<String>> {
         ));
     }
     Ok((!text.is_empty()).then(|| text.to_owned()))
-}
-
-struct Output {
-    success: bool,
-    bytes: Vec<u8>,
-}
-
-async fn run(root: &Path, args: &[&str], maximum: u64) -> io::Result<Output> {
-    let mut command = Command::new("git");
-    for (key, _) in std::env::vars_os().filter(|(key, _)| key.to_string_lossy().starts_with("GIT_"))
-    {
-        let _command = command.env_remove(key);
-    }
-    let _command = command
-        .args([
-            "--no-pager",
-            "--no-optional-locks",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.untrackedCache=false",
-            "-c",
-            "log.showSignature=false",
-            "-C",
-        ])
-        .arg(root)
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    timeout(Duration::from_secs(5), async {
-        let mut child = command
-            .spawn()
-            .map_err(|_error| io::Error::other("Git could not be started on this host."))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("Git output is unavailable."))?;
-        let mut bytes = Vec::new();
-        let _length = stdout
-            .take(maximum.saturating_add(1))
-            .read_to_end(&mut bytes)
-            .await?;
-        if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > maximum {
-            return Err(io::Error::other(
-                "Git read reached its output limit; results are unavailable.",
-            ));
-        }
-        Ok(Output {
-            success: child.wait().await?.success(),
-            bytes,
-        })
-    })
-    .await
-    .map_err(|_error| io::Error::other("Git read exceeded its five-second limit."))?
 }

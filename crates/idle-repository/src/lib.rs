@@ -191,7 +191,7 @@ impl Reader {
 }
 
 async fn read_git(root: &std::path::Path, now: u64) -> git::Read {
-    tokio::time::timeout(Duration::from_secs(10), git::read(root, now))
+    tokio::time::timeout(idle_host_io::git::READ_TIMEOUT, git::read(root, now))
         .await
         .unwrap_or_else(|_error| git::Read {
             checkout: None,
