@@ -7,12 +7,13 @@ use super::{
 use crate::{Error, Result};
 use idle_protocol::v1::{
     Record, WriteCondition,
-    identity::{ContributorId, InvitationId, Revision},
+    checkout::Binding,
+    identity::{ContributorId, InvitationId, RequestContext, Revision},
     membership::{
         Invitation, InvitationStatus, Invitee, Membership, MembershipCommand, MembershipStatus,
         Role,
     },
-    roster::RosterCommand,
+    roster::{RosterChange, RosterCommand},
     standalone::ChangeNotice,
 };
 use serde_json::{Value, to_value};
@@ -24,34 +25,156 @@ impl Authority {
     /// # Errors
     /// Rejects stale reviews, duplicate recipients, missing rights and failed durable writes.
     pub fn roster(&mut self, principal: &Principal, command: RosterCommand) -> Result<Value> {
+        self.roster_scoped(principal, command, None)
+    }
+
+    pub(super) fn roster_scoped(
+        &mut self,
+        principal: &Principal,
+        command: RosterCommand,
+        binding: Option<&Binding>,
+    ) -> Result<Value> {
         self.healthy()?;
         if self.state.handoff.is_some() || self.state.runtime_transfer.is_some() {
             return Err(Error::Conflict);
         }
         let actor = &principal.contributor.contributor_id;
-        if !matches!(
-            command,
-            RosterCommand::Manage(MembershipCommand::AcceptInvitation { .. })
-        ) {
-            self.state
-                .administrator(actor)
-                .map_err(|_error| Error::Forbidden)?;
-        }
         let now = self.now()?;
-        let mut next = self.state.clone();
-        // Commit expired states even if this request will subsequently fail.
-        if next.expire_invitations(now)? {
-            next.record_change(ChangeNotice::Access)?;
-            self.commit(next.clone())?;
-        }
-        let result = match command {
+        let (change, context) = match command {
             RosterCommand::Snapshot => {
+                self.state
+                    .administrator(actor)
+                    .map_err(|_error| Error::Forbidden)?;
+                self.refresh_invitations(now, binding)?;
                 return Ok(serde_json::json!({
-                    "memberships":next.memberships.values().collect::<Vec<_>>(),
-                    "invitations":next.invitations.values().collect::<Vec<_>>()
+                    "memberships":self.state.memberships.values().collect::<Vec<_>>(),
+                    "invitations":self.state.invitations.values().collect::<Vec<_>>()
                 }));
             }
-            RosterCommand::Manage(MembershipCommand::Invite {
+            RosterCommand::Reviewed {
+                request_id,
+                expires_at,
+                change,
+            } => {
+                validation::id(&request_id.0).map_err(|_error| Error::Invalid)?;
+                let context = RequestContext {
+                    workspace_id: self.state.workspace.value.id.clone(),
+                    contributor: principal.contributor.clone(),
+                    request_id,
+                    expires_at,
+                };
+                (change, Some(context))
+            }
+            RosterCommand::Manage(change) => (RosterChange::Manage(change), None),
+            RosterCommand::Add {
+                contributor_id,
+                role,
+            } => (
+                RosterChange::Add {
+                    contributor_id,
+                    role,
+                },
+                None,
+            ),
+            RosterCommand::Resend {
+                invitation_id,
+                expected_revision,
+            } => (
+                RosterChange::Resend {
+                    invitation_id,
+                    expected_revision,
+                },
+                None,
+            ),
+        };
+        self.state.authorize_roster(principal, &change)?;
+        let Some(context) = context else {
+            self.refresh_invitations(now, binding)?;
+            let mut next = self.state.clone();
+            let result = next.apply_roster(actor, change, now)?;
+            next.record_change(ChangeNotice::Access)?;
+            self.verify_checkout(binding)?;
+            self.commit(next)?;
+            return Ok(result);
+        };
+        self.refresh_invitations(now, binding)?;
+        self.private_write(
+            &context,
+            binding,
+            ("roster", change),
+            |next, (_, change)| {
+                let result = next.apply_roster(actor, change, now)?;
+                next.record_change(ChangeNotice::Access)?;
+                Ok(result)
+            },
+        )
+    }
+
+    fn refresh_invitations(&mut self, now: u64, binding: Option<&Binding>) -> Result<()> {
+        let expired = |entry: &Record<Invitation>| {
+            entry.value.status == InvitationStatus::Pending && entry.value.expires_at.0 <= now
+        };
+        if self.state.invitations.values().any(expired) {
+            let mut next = self.state.clone();
+            for entry in next.invitations.values_mut().filter(|entry| expired(entry)) {
+                entry.value.status = InvitationStatus::Expired;
+                advance(&mut entry.revision)?;
+            }
+            next.record_change(ChangeNotice::Access)?;
+            self.verify_checkout(binding)?;
+            self.commit(next)?;
+        }
+        Ok(())
+    }
+}
+
+impl State {
+    fn authorize_roster(&self, principal: &Principal, change: &RosterChange) -> Result<()> {
+        let actor = &principal.contributor.contributor_id;
+        if let RosterChange::Manage(MembershipCommand::AcceptInvitation { invitation_id, .. }) =
+            change
+        {
+            let record = self
+                .invitations
+                .get(&invitation_id.0)
+                .ok_or(Error::Forbidden)?;
+            let matches = match &record.value.invitee {
+                Invitee::Contributor(id) => id == actor,
+                Invitee::External(identity) => identity == &principal.contributor.authenticated_as,
+            };
+            if !matches
+                || self
+                    .memberships
+                    .get(&actor.0)
+                    .is_some_and(|member| member.value.status == MembershipStatus::Revoked)
+            {
+                return Err(Error::Forbidden);
+            }
+            return Ok(());
+        }
+        self.administrator(actor).map_err(|_error| Error::Forbidden)
+    }
+
+    fn apply_roster(
+        &mut self,
+        actor: &ContributorId,
+        change: RosterChange,
+        now: u64,
+    ) -> Result<Value> {
+        match change {
+            RosterChange::ChangeInvitationRole {
+                invitation_id,
+                expected_revision,
+                role,
+            } => {
+                if role == Role::Owner {
+                    return Err(Error::Forbidden);
+                }
+                let record = self.advance_pending(&invitation_id, expected_revision)?;
+                record.value.role = role;
+                Ok(to_value(record)?)
+            }
+            RosterChange::Manage(MembershipCommand::Invite {
                 invitation_id,
                 invitee,
                 role,
@@ -60,68 +183,56 @@ impl Authority {
                 if expires_at.0 <= now {
                     return Err(Error::Expired);
                 }
-                next.invite(Invitation {
+                self.invite(Invitation {
                     id: invitation_id,
                     invited_by: actor.clone(),
                     invitee,
                     role,
                     expires_at,
                     status: InvitationStatus::Pending,
-                })?
+                })
             }
-            RosterCommand::Manage(MembershipCommand::AcceptInvitation {
+            RosterChange::Manage(MembershipCommand::AcceptInvitation {
                 invitation_id,
                 expected_revision,
             }) => {
-                let record = next
-                    .invitations
-                    .get(&invitation_id.0)
-                    .ok_or(Error::Forbidden)?;
-                let matches = match &record.value.invitee {
-                    Invitee::Contributor(id) => id == actor,
-                    Invitee::External(identity) => {
-                        identity == &principal.contributor.authenticated_as
-                    }
+                let record = self.advance_pending(&invitation_id, expected_revision)?;
+                record.value.status = InvitationStatus::Accepted {
+                    contributor_id: actor.clone(),
                 };
-                if !matches {
-                    return Err(Error::Forbidden);
-                }
                 let role = record.value.role;
-                let accepted = next.review(
-                    &invitation_id,
-                    expected_revision,
-                    InvitationStatus::Accepted {
-                        contributor_id: actor.clone(),
-                    },
-                )?;
-                let _member = next.add_member(actor.clone(), role)?;
-                accepted
+                let accepted = to_value(record)?;
+                let _member = self.add_member(actor.clone(), role)?;
+                Ok(accepted)
             }
-            RosterCommand::Resend {
+            RosterChange::Resend {
                 invitation_id,
                 expected_revision,
-            } => next.review(&invitation_id, expected_revision, InvitationStatus::Pending)?,
-            RosterCommand::Manage(MembershipCommand::RevokeInvitation {
+            } => Ok(to_value(
+                self.advance_pending(&invitation_id, expected_revision)?,
+            )?),
+            RosterChange::Manage(MembershipCommand::RevokeInvitation {
                 invitation_id,
                 expected_revision,
-            }) => next.review(&invitation_id, expected_revision, InvitationStatus::Revoked)?,
-            RosterCommand::Add {
+            }) => {
+                let record = self.advance_pending(&invitation_id, expected_revision)?;
+                record.value.status = InvitationStatus::Revoked;
+                Ok(to_value(record)?)
+            }
+            RosterChange::Add {
                 contributor_id,
                 role,
-            } => next.add_member(contributor_id, role)?,
-            RosterCommand::Manage(MembershipCommand::ChangeRole {
+            } => self.add_member(contributor_id, role),
+            RosterChange::Manage(MembershipCommand::ChangeRole {
                 contributor_id,
                 role,
                 expected_revision,
-            }) => next.edit_member(&contributor_id, expected_revision, Some(role))?,
-            RosterCommand::Manage(MembershipCommand::RevokeMember {
+            }) => self.edit_member(&contributor_id, expected_revision, Some(role)),
+            RosterChange::Manage(MembershipCommand::RevokeMember {
                 contributor_id,
                 expected_revision,
-            }) => next.edit_member(&contributor_id, expected_revision, None)?,
-        };
-        next.record_change(ChangeNotice::Access)?;
-        self.commit(next)?;
-        Ok(result)
+            }) => self.edit_member(&contributor_id, expected_revision, None),
+        }
     }
 }
 
@@ -131,19 +242,6 @@ fn advance(revision: &mut Revision) -> Result<()> {
 }
 
 impl State {
-    fn expire_invitations(&mut self, now: u64) -> Result<bool> {
-        let mut changed = false;
-        for record in self.invitations.values_mut() {
-            if record.value.status == InvitationStatus::Pending && record.value.expires_at.0 <= now
-            {
-                record.value.status = InvitationStatus::Expired;
-                advance(&mut record.revision)?;
-                changed = true;
-            }
-        }
-        Ok(changed)
-    }
-
     fn invite(&mut self, invitation: Invitation) -> Result<Value> {
         if invitation.role == Role::Owner {
             return Err(Error::Forbidden);
@@ -185,12 +283,11 @@ impl State {
         Ok(result)
     }
 
-    fn review(
+    fn advance_pending(
         &mut self,
         id: &InvitationId,
         expected: Revision,
-        status: InvitationStatus,
-    ) -> Result<Value> {
+    ) -> Result<&mut Record<Invitation>> {
         let entry = self.invitations.get_mut(&id.0).ok_or(Error::Conflict)?;
         if entry.value.status == InvitationStatus::Expired {
             return Err(Error::Expired);
@@ -199,8 +296,7 @@ impl State {
             return Err(Error::Conflict);
         }
         advance(&mut entry.revision)?;
-        entry.value.status = status;
-        Ok(to_value(entry)?)
+        Ok(entry)
     }
 
     fn add_member(&mut self, id: ContributorId, role: Role) -> Result<Value> {

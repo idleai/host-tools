@@ -321,6 +321,10 @@ real Rust and TypeScript engine workers.
 
 ## Workspace invitations
 
+For a recipient or a second signed-in member use the
+[identity adapter](identity.md) on the same running service. Opening a second
+native configuration with the recipient as the bootstrap owner is refused.
+
 The checkout-bound `roster` operation uses the authenticated connection.
 Owner and Admin may list the private roster, add resolved directory members,
 invite verified subjects, resend, withdraw, change roles and remove members.
@@ -383,7 +387,13 @@ Compare the full stamp against the originating window before displaying a
 reply. For asynchronous file, profile and activity reads, hold the original
 stamp and send the validate operation on completion. Drop mismatches even
 if the window has since returned to the same commit. Invalidate the previous
-selection locally before dispatching a new one.
+selection locally before dispatching a new one. Once the host observes a
+different branch or commit it retires the earlier bindings for that checkout,
+including when the new manifest is unavailable. Other worktrees keep their
+own selections. Both readers use the bounded Git runner in idle-host-io.
+
+See the [typed response](../crates/idle-protocol/schemas/checkout-reply-v1.json)
+and [private settings reply](../crates/idle-protocol/tests/fixtures/checkout_reply.json).
 
 | Operation | Data and result |
 | --- | --- |
@@ -413,6 +423,36 @@ The host owns these contracts in idle-protocol and idle-coordination. No new
 package is required. Regenerate the checked-in schema from the repository root.
 
 ```sh
-cargo run --locked -p idle-protocol --features schema --example export_standalone_schema -- crates/idle-protocol/schemas/standalone-v1.json crates/idle-protocol/schemas/checkout-v1.json
+cargo run --locked -p idle-protocol --features schema --example export_standalone_schema -- crates/idle-protocol/schemas/standalone-v1.json crates/idle-protocol/schemas/checkout-v1.json crates/idle-protocol/schemas/checkout-reply-v1.json
 cargo test --locked -p idle-host --lib two_windows
 ```
+
+## Reviewed changes and retries
+
+When `versions` advertises `reviewed_roster: 1`, use the reviewed form for
+each confirmed recipient. This example changes a pending invitation to
+Editor. It keeps the same invitation ID and deadline, advances the invitation
+revision and leaves the recipient pending. The caller supplies an actual
+request deadline within the next 24 hours in place of the example number.
+
+```json
+{"kind":"roster","data":{"kind":"reviewed","data":{"request_id":"role-27","expires_at":"1798848000000","change":{"kind":"change_invitation_role","data":{"invitation_id":"i1","expected_revision":"1","role":"member"}}}}}
+```
+
+The change can also contain the existing `add`, `manage` or `resend` payload.
+The authenticated recipient can submit the following top-level command to
+accept the revised invitation without opening a second authority.
+
+```json
+{"kind":"accept_reviewed_invitation","data":{"workspace":"workspace","invitation_id":"i1","expected_revision":"2","request_id":"accept-27","expires_at":"1798848000000"}}
+```
+
+When `reviewed_preferences: 1` is advertised, replace `save` with
+`save_reviewed` and add `request_id` and `expires_at` beside `expected`.
+Keep all fields unchanged when replaying. Reviewed changes share the
+workspace mutation key space and 4,096-result limit. The authority checks
+current rights before returning an earlier result. A different account,
+checkout, operation, payload or deadline under a retained key conflicts.
+After a lost reply, submit the same reviewed operation under the original
+account and checkout. If that context is gone, reload the current state
+before deciding on another change. Older unkeyed writes require readback.

@@ -435,6 +435,12 @@ fn bound_checkout_request_roundtrips() {
 #[cfg(feature = "schema")]
 #[test]
 fn checkout_schema_matches_export() {
+    use crate::v1::checkout::{BoundReply, CheckoutResult};
+    let reply: Value = serde_json::from_str(include_str!("../schemas/checkout-reply-v1.json"))
+        .expect("valid reply schema");
+    let generated = serde_json::to_value(schemars::schema_for!(BoundReply<CheckoutResult>))
+        .expect("reply contract");
+    assert_eq!(reply, generated, "regenerate checkout reply schema");
     let published: Value =
         serde_json::from_str(include_str!("../schemas/checkout-v1.json")).expect("valid schema");
     let actual = serde_json::to_value(schemars::schema_for!(crate::v1::checkout::BoundRequest))
@@ -442,5 +448,27 @@ fn checkout_schema_matches_export() {
     assert_eq!(
         actual, published,
         "update the checkout contract with the standalone schema exporter"
+    );
+}
+
+#[test]
+fn checkout_reply_roundtrips_and_rejects_unknown_results() {
+    use crate::v1::checkout::{BoundReply, CheckoutResult};
+    let decoded = fixture::<BoundReply<CheckoutResult>>(include_str!(
+        "../tests/fixtures/checkout_reply.json"
+    ));
+    assert!(
+        matches!(decoded.result, CheckoutResult::Preferences(_)),
+        "typed member settings"
+    );
+    let location: CheckoutResult =
+        serde_json::from_value(json!({"occupied":null})).expect("free branch");
+    assert!(
+        matches!(location, CheckoutResult::Location(_)),
+        "branch reply"
+    );
+    assert!(
+        serde_json::from_value::<CheckoutResult>(json!({"unknown":"value"})).is_err(),
+        "unknown result"
     );
 }

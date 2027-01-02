@@ -27,12 +27,15 @@ pub struct Preferences {
     /// Automation IDs and the revisions reviewed by this member.
     #[serde(default)]
     pub automations: BTreeMap<String, Revision>,
-    /// Ordered IDs including references to shared definitions.
+    /// Ordered view IDs, including client built-ins and shared definitions.
     #[serde(default)]
     pub order: Vec<String>,
     /// Hidden IDs, independent of ordering and access.
     #[serde(default)]
     pub hidden: Vec<String>,
+    /// Visible view ID to restore when available in this checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_view: Option<String>,
 }
 
 /// Conditional replacement of one private document. The host selects the
@@ -43,6 +46,17 @@ pub struct Preferences {
 pub enum PreferenceCommand {
     /// Read the current private record.
     Read,
+    /// Retain an idempotent result for this authenticated member and location.
+    SaveReviewed {
+        /// Unique mutation key.
+        request_id: super::identity::RequestId,
+        /// Authority deadline for first receipt.
+        expires_at: super::identity::Timestamp,
+        /// Required precondition.
+        expected: WriteCondition,
+        /// Proposed private settings.
+        value: Box<Preferences>,
+    },
     /// Save only against the latest revision.
     Save {
         /// Absent for creation, current revision for replacement.

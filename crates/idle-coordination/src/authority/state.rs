@@ -54,6 +54,8 @@ pub(super) struct State {
     pub stream: StreamId,
     pub notices: VecDeque<(u64, ChangeNotice)>,
     pub receipts: Vec<StoredResult>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub private_receipts: Vec<super::receipts::PrivateReceipt>,
     pub clock_floor: u64,
     pub handoff: Option<Handoff>,
     #[serde(default)]
@@ -107,6 +109,7 @@ impl State {
             stream: StreamId(uuid::Uuid::new_v4().to_string()),
             notices: VecDeque::new(),
             receipts: Vec::new(),
+            private_receipts: Vec::new(),
             clock_floor: 0,
             handoff: None,
             repository_files: None,
@@ -149,7 +152,11 @@ impl State {
                     || lease.fence.epoch.0 == 0
                     || lease.expires_at <= lease.acquired_at
             })
-            || self.receipts.len() > MAX_RECEIPTS
+            || self
+                .receipts
+                .len()
+                .saturating_add(self.private_receipts.len())
+                > MAX_RECEIPTS
             || self.notices.len() > MAX_NOTICES
             || self.memberships.get(&self.owner.0).is_none_or(|record| {
                 record.value.role != Role::Owner || record.value.status != MembershipStatus::Active

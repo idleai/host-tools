@@ -1,40 +1,94 @@
 use super::{Authority, Principal, mutation, validation};
 use crate::{Error, Result};
+use idle_host_io::git::{LIST_LIMIT, READ_TIMEOUT, VALUE_LIMIT, run};
 use idle_protocol::v1::checkout::{Binding, BoundRequest, Operation, Selection};
 use serde_json::{Value, json};
-use std::{path::Path, process::Command};
+use std::{io, path::Path};
+use tokio::{
+    runtime::{Builder, Handle, RuntimeFlavor},
+    time::{Instant, timeout_at},
+};
 
-fn git(root: &Path, args: &[&str]) -> Result<String> {
-    optional_git(root, args)?.ok_or(Error::Invalid)
+// The synchronous commit path may recheck Git more than once. It must share
+// the dispatch deadline even when the check runs on a separate runtime.
+tokio::task_local! {
+    static CHECKOUT_DEADLINE: Instant;
 }
 
-fn optional_git(root: &Path, args: &[&str]) -> Result<Option<String>> {
-    let output = Command::new("git")
-        .current_dir(root)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .args(args)
-        .output()?;
+// Synchronous embedders and the final locked write check cannot yield to a caller.
+// A current-thread executor cannot drive a second runtime on the same thread.
+fn blocking<T: Send>(read: impl Future<Output = Result<T>> + Send) -> Result<T> {
+    let runtime = Handle::try_current();
+    if let Ok(handle) = &runtime
+        && handle.runtime_flavor() == RuntimeFlavor::MultiThread
+    {
+        return tokio::task::block_in_place(|| handle.block_on(read));
+    }
+    let drive = || {
+        Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(read)
+    };
+    if runtime.is_err() {
+        return drive();
+    }
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .spawn_scoped(scope, drive)?
+            .join()
+            .map_err(|_panic| Error::Storage)?
+    })
+}
+
+async fn within_deadline<T>(read: impl Future<Output = Result<T>>) -> Result<T> {
+    let deadline = Instant::now()
+        .checked_add(READ_TIMEOUT)
+        .ok_or(Error::Timeout)?;
+    CHECKOUT_DEADLINE
+        .scope(deadline, until(deadline, read))
+        .await
+}
+
+async fn until<T>(deadline: Instant, read: impl Future<Output = Result<T>>) -> Result<T> {
+    if Instant::now() >= deadline {
+        return Err(Error::Timeout);
+    }
+    timeout_at(deadline, read)
+        .await
+        .map_err(|_elapsed| Error::Timeout)?
+}
+
+async fn git(root: &Path, args: &[&str], limit: u64) -> Result<String> {
+    optional_git(root, args, limit).await?.ok_or(Error::Invalid)
+}
+
+async fn optional_git(root: &Path, args: &[&str], limit: u64) -> Result<Option<String>> {
+    let output = run(root, args, limit).await.map_err(|error| {
+        if error.kind() == io::ErrorKind::TimedOut {
+            Error::Timeout
+        } else {
+            error.into()
+        }
+    })?;
     if output.status.code() == Some(1) {
         return Ok(None);
     }
     if !output.status.success() {
         return Err(Error::Invalid);
     }
-    let mut text = String::from_utf8(output.stdout).map_err(|_error| Error::Invalid)?;
+    let mut text = String::from_utf8(output.bytes).map_err(|_error| Error::Invalid)?;
     if text.ends_with('\n') {
         let _newline = text.pop();
     }
     Ok(Some(text))
 }
 
-fn location(root: &Path, branch: &str) -> Result<Value> {
+async fn location(root: &Path, branch: &str) -> Result<Value> {
     validation::id(branch).map_err(|_error| Error::Invalid)?;
     let reference = format!("refs/heads/{branch}");
-    let _valid = git(root, &["check-ref-format", &reference])?;
-    let listing = git(root, &["worktree", "list", "--porcelain", "-z"])?;
+    let _valid = git(root, &["check-ref-format", &reference], VALUE_LIMIT).await?;
+    let listing = git(root, &["worktree", "list", "--porcelain", "-z"], LIST_LIMIT).await?;
     for record in listing.split("\0\0") {
         if record
             .split('\0')
@@ -49,34 +103,14 @@ fn location(root: &Path, branch: &str) -> Result<Value> {
             return Ok(json!({"occupied":target}));
         }
     }
-    let _exists = git(root, &["show-ref", "--verify", &reference])?;
-    if !git(root, &["status", "--porcelain", "-z"])?.is_empty() {
+    let _exists = git(root, &["show-ref", "--verify", &reference], VALUE_LIMIT).await?;
+    if !git(root, &["status", "--porcelain", "-z"], LIST_LIMIT)
+        .await?
+        .is_empty()
+    {
         return Err(Error::Conflict);
     }
     Ok(json!({"occupied":null}))
-}
-
-fn checkout(root: &Path) -> Result<(Option<String>, Option<String>)> {
-    if Path::new(&git(root, &["rev-parse", "--show-toplevel"])?).canonicalize()? != root {
-        return Err(Error::Conflict);
-    }
-    let reference = optional_git(root, &["symbolic-ref", "--quiet", "HEAD"])?;
-    let branch = reference
-        .as_deref()
-        .map(|name| {
-            name.strip_prefix("refs/heads/")
-                .map(str::to_owned)
-                .ok_or(Error::Invalid)
-        })
-        .transpose()?;
-    let head = optional_git(root, &["rev-parse", "--quiet", "--verify", "HEAD^{commit}"])?;
-    if head.is_none() {
-        let name = reference.ok_or(Error::Invalid)?;
-        if optional_git(root, &["show-ref", "--verify", "--quiet", &name])?.is_some() {
-            return Err(Error::Invalid);
-        }
-    }
-    Ok((branch, head))
 }
 
 impl Authority {
@@ -85,6 +119,18 @@ impl Authority {
     /// # Errors
     /// Refuses missing memberships, unsupported versions and inaccessible checkouts.
     pub fn bind_workspace(
+        &mut self,
+        principal: &Principal,
+        selection: Selection,
+    ) -> Result<Binding> {
+        blocking(self.bind_workspace_async(principal, selection))
+    }
+
+    /// Start a window lifetime with cancellable Git reads.
+    ///
+    /// # Errors
+    /// Returns the same failures as [`Self::bind_workspace`].
+    pub async fn bind_workspace_async(
         &mut self,
         principal: &Principal,
         selection: Selection,
@@ -98,16 +144,62 @@ impl Authority {
             return Err(Error::Busy);
         }
         let _old = self.windows.remove(&key);
-        let binding = self.resolve(
+        let binding = within_deadline(self.resolve(
             principal,
             selection.window,
             uuid::Uuid::new_v4().to_string(),
-        )?;
+        ))
+        .await?;
         let _previous = self.windows.insert(key, binding.clone());
         Ok(binding)
     }
 
-    fn resolve(
+    async fn observe_checkout(&mut self, root: &Path) -> Result<(Option<String>, Option<String>)> {
+        if Path::new(&git(root, &["rev-parse", "--show-toplevel"], VALUE_LIMIT).await?)
+            .canonicalize()?
+            != root
+        {
+            self.windows.clear();
+            return Err(Error::Conflict);
+        }
+        let reference =
+            optional_git(root, &["symbolic-ref", "--quiet", "HEAD"], VALUE_LIMIT).await?;
+        let branch = if let Some(name) = &reference {
+            let Some(branch) = name.strip_prefix("refs/heads/") else {
+                self.windows.clear();
+                return Err(Error::Invalid);
+            };
+            Some(branch.to_owned())
+        } else {
+            None
+        };
+        // Each authority owns one checkout. Retire stale windows before the next
+        // await, but leave matching windows alone if a read is cancelled.
+        self.windows.retain(|_, prior| prior.branch == branch);
+        let head = optional_git(
+            root,
+            &["rev-parse", "--quiet", "--verify", "HEAD^{commit}"],
+            VALUE_LIMIT,
+        )
+        .await?;
+        self.windows.retain(|_, prior| prior.head == head);
+        if head.is_none() {
+            let name = reference.ok_or(Error::Invalid)?;
+            if optional_git(
+                root,
+                &["show-ref", "--verify", "--quiet", &name],
+                VALUE_LIMIT,
+            )
+            .await?
+            .is_some()
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok((branch, head))
+    }
+
+    async fn resolve(
         &mut self,
         principal: &Principal,
         window: String,
@@ -125,15 +217,12 @@ impl Authority {
             .ok_or(Error::Invalid)?
             .root()?
             .to_owned();
-        let (branch, head) = checkout(&root)?;
+        let identity = self.observe_checkout(&root).await?;
         self.refresh_repository()?;
-        if checkout(&root)? != (branch.clone(), head.clone()) {
+        if self.observe_checkout(&root).await? != identity {
             return Err(Error::Conflict);
         }
-        // Retire other pending reads as soon as any window observes a switch.
-        // A later return to the same commit cannot revive them.
-        self.windows
-            .retain(|_, prior| prior.branch == branch && prior.head == head);
+        let (branch, head) = identity;
         let workspace = &self.state.workspace.value;
         let configuration = self.workspace_configuration()?;
         Ok(Binding {
@@ -168,6 +257,26 @@ impl Authority {
     /// # Errors
     /// Rejects replaced windows, stale checkouts, changed members and refused writes.
     pub fn bound(&mut self, principal: &Principal, request: BoundRequest) -> Result<Value> {
+        blocking(self.bound_async(principal, request))
+    }
+
+    /// Revalidate and dispatch with a shared deadline for resolution and location.
+    ///
+    /// # Errors
+    /// Returns the same failures as [`Self::bound`].
+    pub async fn bound_async(
+        &mut self,
+        principal: &Principal,
+        request: BoundRequest,
+    ) -> Result<Value> {
+        within_deadline(self.dispatch_bound(principal, request)).await
+    }
+
+    async fn dispatch_bound(
+        &mut self,
+        principal: &Principal,
+        request: BoundRequest,
+    ) -> Result<Value> {
         let BoundRequest { binding, operation } = request;
         if binding.version != 1 {
             return Err(Error::Version);
@@ -181,11 +290,13 @@ impl Authority {
             let _old = self.windows.remove(&key);
             return Ok(json!({"binding":binding,"result":null}));
         }
-        let current = self.resolve(
-            principal,
-            binding.window.clone(),
-            binding.generation.clone(),
-        );
+        let current = self
+            .resolve(
+                principal,
+                binding.window.clone(),
+                binding.generation.clone(),
+            )
+            .await;
         if current.as_ref() != Ok(&binding) {
             let _old = self.windows.remove(&key);
             return Err(current.err().unwrap_or(Error::Conflict));
@@ -203,12 +314,14 @@ impl Authority {
                     &binding.branch,
                     binding.head.as_ref().filter(|_| binding.branch.is_none()),
                 ))?;
-                self.preferences(principal, &scope, change)?
+                self.preferences_scoped(principal, &scope, change, Some(&binding))?
             }
-            Operation::Roster(change) => self.roster(principal, change)?,
-            Operation::Locate(branch) => location(Path::new(&binding.worktree), &branch)?,
+            Operation::Roster(change) => self.roster_scoped(principal, change, Some(&binding))?,
+            Operation::Locate(branch) => location(Path::new(&binding.worktree), &branch).await?,
         };
-        Ok(json!({"binding":binding,"result":result}))
+        Ok(serde_json::to_value(
+            idle_protocol::v1::checkout::BoundReply { binding, result },
+        )?)
     }
 }
 
@@ -249,10 +362,18 @@ pub(super) fn scope_digest(binding: &Binding) -> Result<String> {
 
 impl Authority {
     // Recheck after preparing a mutation, under the repository write lock for authored files.
-    pub(super) fn verify_checkout(&self, binding: Option<&Binding>) -> Result<()> {
+    pub(super) fn verify_checkout(&mut self, binding: Option<&Binding>) -> Result<()> {
         if let Some(expected) = binding {
-            let root = self.repository.as_ref().ok_or(Error::Invalid)?.root()?;
-            let (branch, head) = checkout(root)?;
+            let root = self
+                .repository
+                .as_ref()
+                .ok_or(Error::Invalid)?
+                .root()?
+                .to_owned();
+            let deadline = CHECKOUT_DEADLINE
+                .try_with(|&deadline| deadline)
+                .map_err(|_missing| Error::Invalid)?;
+            let (branch, head) = blocking(until(deadline, self.observe_checkout(&root)))?;
             if branch != expected.branch
                 || head != expected.head
                 || self.workspace_configuration()?.revision != expected.configuration_revision
@@ -261,5 +382,35 @@ impl Authority {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CHECKOUT_DEADLINE, Error, Instant, until, within_deadline};
+    use std::time::Duration;
+
+    #[tokio::test(start_paused = true)]
+    async fn final_check_only_has_the_remaining_checkout_budget() {
+        let started = Instant::now();
+        let result = within_deadline(async {
+            tokio::time::sleep(Duration::from_secs(8)).await;
+            let deadline = CHECKOUT_DEADLINE.get();
+            until(deadline, async {
+                tokio::time::sleep(Duration::from_secs(4)).await;
+                Ok(())
+            })
+            .await
+        })
+        .await;
+        assert_eq!(
+            result,
+            Err(Error::Timeout),
+            "the final check must not renew the budget"
+        );
+        assert!(
+            (Duration::from_secs(10)..Duration::from_secs(11)).contains(&started.elapsed()),
+            "one deadline covers the entire read"
+        );
     }
 }

@@ -43,8 +43,8 @@ mod runtime_transfer;
 mod workspace_config;
 
 use {
-    editchain_sync as _, reqwest as _, russh as _, serde as _, sha2 as _, thiserror as _,
-    tunnels as _, url as _,
+    editchain_sync as _, idle_host_io as _, reqwest as _, russh as _, serde as _, sha2 as _,
+    thiserror as _, tunnels as _, url as _,
 };
 
 #[cfg(test)]

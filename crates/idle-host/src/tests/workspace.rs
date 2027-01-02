@@ -162,7 +162,9 @@ async fn two_windows_reject_stale_results_and_retain_confirmed_state() -> TestRe
     switch(&mut service, &root).await?;
     let left = bind(&mut service, "left").await?;
     let right = bind(&mut service, "right").await?;
-    let save = json!({"kind":"preferences","data":{"kind":"save","expected":{"kind":"absent"},"value":{"schema_version":1,"views":{"first":{"filter":"mine"}},"hidden":["first"]}}});
+    let save = json!({"kind":"preferences","data":{"kind":"save","expected":{"kind":"absent"},
+        "value":{"schema_version":1,"views":{"first":{"filter":"mine"},"second":{"filter":"team"}},
+        "order":["first","second"],"selected_view":"second","hidden":["first"]}}});
     let saved = call(&mut service, &left, save.clone()).await?;
     super::equal(
         &call(&mut service, &right, save).await,

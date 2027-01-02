@@ -459,6 +459,9 @@ fn call(authority: &mut Authority, principal: &Principal, command: Command) -> R
             serde_json::to_value(authority.bind_workspace(principal, selection)?)?
         }
         Command::Bound(request) => authority.bound(principal, *request)?,
+        Command::AcceptReviewedInvitation(request) => {
+            authority.accept_reviewed(principal, request)?
+        }
         Command::AcceptWorkspaceInvitation {
             workspace,
             invitation_id,

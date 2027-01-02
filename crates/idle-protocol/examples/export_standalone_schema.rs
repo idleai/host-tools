@@ -21,6 +21,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             ))?,
         )?;
     }
+    if let Some(reply) = std::env::args_os().nth(3) {
+        use idle_protocol::v1::checkout::{BoundReply, CheckoutResult};
+        fs::write(
+            reply,
+            serde_json::to_string_pretty(&schemars::schema_for!(BoundReply<CheckoutResult>))?,
+        )?;
+    }
     Ok(())
 }
 

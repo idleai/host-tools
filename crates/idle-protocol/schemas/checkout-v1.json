@@ -1385,6 +1385,40 @@
           ]
         },
         {
+          "description": "Retain an idempotent result for this authenticated member and location.",
+          "type": "object",
+          "properties": {
+            "expected": {
+              "description": "Required precondition.",
+              "$ref": "#/$defs/WriteCondition"
+            },
+            "expires_at": {
+              "description": "Authority deadline for first receipt.",
+              "$ref": "#/$defs/Timestamp"
+            },
+            "kind": {
+              "type": "string",
+              "const": "save_reviewed"
+            },
+            "request_id": {
+              "description": "Unique mutation key.",
+              "$ref": "#/$defs/RequestId"
+            },
+            "value": {
+              "description": "Proposed private settings.",
+              "$ref": "#/$defs/Preferences"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "request_id",
+            "expires_at",
+            "expected",
+            "value"
+          ]
+        },
+        {
           "description": "Save only against the latest revision.",
           "type": "object",
           "properties": {
@@ -1440,7 +1474,7 @@
           }
         },
         "order": {
-          "description": "Ordered IDs including references to shared definitions.",
+          "description": "Ordered view IDs, including client built-ins and shared definitions.",
           "type": "array",
           "default": [],
           "items": {
@@ -1461,6 +1495,13 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "selected_view": {
+          "description": "Visible view ID to restore when available in this checkout.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "views": {
           "description": "Saved source, filter and layout definitions keyed by stable ID.",
@@ -1695,6 +1736,133 @@
         }
       ]
     },
+    "RosterChange": {
+      "description": "A mutation eligible for durable replay. Legacy commands without a request ID\nrequire a fresh snapshot after a lost reply.",
+      "oneOf": [
+        {
+          "description": "Revise the proposed role without granting membership or resending.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "expected_revision": {
+                  "description": "Revision shown during review.",
+                  "$ref": "#/$defs/Revision"
+                },
+                "invitation_id": {
+                  "description": "Pending invitation under review.",
+                  "$ref": "#/$defs/InvitationId"
+                },
+                "role": {
+                  "description": "Proposed metadata role, with Member representing Editor.",
+                  "$ref": "#/$defs/Role"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "invitation_id",
+                "expected_revision",
+                "role"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "change_invitation_role"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Submit a reviewed role change, invitation or acceptance.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/MembershipCommand"
+            },
+            "kind": {
+              "type": "string",
+              "const": "manage"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Confirm another delivery of an existing unexpired invitation.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "expected_revision": {
+                  "description": "Revision shown during review.",
+                  "$ref": "#/$defs/Revision"
+                },
+                "invitation_id": {
+                  "description": "Original invitation.",
+                  "$ref": "#/$defs/InvitationId"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "invitation_id",
+                "expected_revision"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "resend"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "description": "Activate an already resolved directory identity.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "contributor_id": {
+                  "description": "Stable directory entry.",
+                  "$ref": "#/$defs/ContributorId"
+                },
+                "role": {
+                  "description": "Workspace metadata role, with Member representing Editor.",
+                  "$ref": "#/$defs/Role"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "contributor_id",
+                "role"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "add"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
+          ]
+        }
+      ]
+    },
     "RosterCommand": {
       "description": "One reviewed recipient per operation. The caller supplies no actor credentials.",
       "oneOf": [
@@ -1710,6 +1878,44 @@
           "additionalProperties": false,
           "required": [
             "kind"
+          ]
+        },
+        {
+          "description": "Retry the identical command with the same authenticated account and checkout.\nAfter the deadline, refresh the roster before submitting a new review.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "object",
+              "properties": {
+                "change": {
+                  "description": "One confirmed mutation.",
+                  "$ref": "#/$defs/RosterChange"
+                },
+                "expires_at": {
+                  "description": "Authority-clock request deadline, at most 24 hours ahead.",
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "request_id": {
+                  "description": "Caller-generated key, unique across this contributor's workspace requests.",
+                  "$ref": "#/$defs/RequestId"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "request_id",
+                "expires_at",
+                "change"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "reviewed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "data"
           ]
         },
         {

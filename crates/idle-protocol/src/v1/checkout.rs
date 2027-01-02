@@ -85,3 +85,88 @@ pub struct BoundRequest {
     /// Requested action.
     pub operation: Operation,
 }
+
+/// The result of a successful checkout call. Match the stamp before using the payload.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct BoundReply<T> {
+    /// Original verified selection.
+    pub binding: Binding,
+    /// Result of the corresponding operation.
+    pub result: T,
+}
+
+/// Private roster available to authorized managers.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RosterSnapshot {
+    /// Current and revoked workspace members.
+    pub memberships: Vec<super::Record<super::membership::Membership>>,
+    /// Pending and resolved workspace invitations.
+    pub invitations: Vec<super::Record<super::membership::Invitation>>,
+}
+
+/// Reply shapes for the checkout v1 schema. Clients can decode the expected
+/// payload directly using a concrete type parameter on [`BoundReply`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum CheckoutResult {
+    /// Successful validation, close or missing private document.
+    Empty,
+    /// Snapshot for the authenticated audience.
+    Snapshot(Box<super::standalone::RepositorySnapshot>),
+    /// Authored files.
+    Configuration(Box<super::workspace_config::WorkspaceConfiguration>),
+    /// Conditional mutation result.
+    Mutation(Box<super::api::Response<super::standalone::MutationResult>>),
+    /// Private settings.
+    Preferences(Box<super::Record<super::preferences::Preferences>>),
+    /// Member and invitation lists.
+    Roster(RosterSnapshot),
+    /// Changed invitation.
+    Invitation(Box<super::Record<super::membership::Invitation>>),
+    /// Changed member.
+    Member(super::Record<super::membership::Membership>),
+    /// Branch location.
+    Location(Location),
+}
+
+/// An occupied branch resolves to a worktree. A free branch returns null.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Location {
+    /// Canonical path when this branch has a checkout.
+    #[serde(deserialize_with = "Option::<String>::deserialize")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(required, schema_with = "occupied_schema")
+    )]
+    pub occupied: Option<String>,
+}
+
+#[cfg(feature = "schema")]
+fn occupied_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"type":["string","null"]})
+}
+
+/// A recipient can accept before becoming a member. Caller identity comes
+/// from the host connection. Preserve all fields for an uncertain retry.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Acceptance {
+    /// Intended workspace.
+    pub workspace: WorkspaceId,
+    /// Invitation under review.
+    pub invitation_id: super::identity::InvitationId,
+    /// Revision reviewed by this recipient.
+    pub expected_revision: Revision,
+    /// Unique logical request.
+    pub request_id: super::identity::RequestId,
+    /// First-receipt deadline.
+    pub expires_at: super::identity::Timestamp,
+}
