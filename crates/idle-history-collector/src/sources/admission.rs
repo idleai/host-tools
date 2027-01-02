@@ -1,4 +1,4 @@
-use super::{Event, SourceReply, Sources, Status, valid};
+use super::{Event, SourceError, SourceReply, Sources, Status, valid};
 use editchain_core::{
     OpId, Payload,
     activity::{ItemId, Kind, NativeId, Operation, Original},
@@ -11,7 +11,7 @@ use std::{
 };
 
 impl Sources {
-    fn arrival(&self, id: &str, event: &Event) -> io::Result<u64> {
+    fn arrival(&self, id: &str, event: &Event) -> Result<u64, SourceError> {
         // Reserve first arrival before append. Retrying after an interrupted
         // checkpoint must reproduce the exact same immutable bytes.
         let path = self.root.join(format!("receipt-{id}"));
@@ -21,7 +21,7 @@ impl Sources {
         if path.try_exists()? {
             let (prior, arrival): (String, u64) = serde_json::from_slice(&fs::read(path)?)?;
             if prior != hash {
-                return Err(io::Error::other("conflicting native revision"));
+                return Err(SourceError::EventConflict);
             }
             return Ok(arrival);
         }
@@ -41,16 +41,20 @@ impl Sources {
         state: &mut SourceReply,
         event: Event,
         sample: bool,
-    ) -> io::Result<()> {
+    ) -> Result<(), SourceError> {
         let reg = &state.registration;
-        if state.status != Status::Connected
-            || !reg.locations.contains(&event.location)
-            || !reg.event_types.contains(&event.event_type)
-            || !valid(&event.native_id)
-            || !valid(&event.revision)
-            || event.payload.len() > 512 * 1024
+        match state.status {
+            Status::Connected => {}
+            Status::Paused => return Err(SourceError::Paused),
+            Status::Disconnected => return Err(SourceError::Disconnected),
+            Status::ReviewRequired => return Err(SourceError::MembershipConflict),
+        }
+        if !reg.locations.contains(&event.location) || !reg.event_types.contains(&event.event_type)
         {
-            return Err(io::Error::other("source event outside authorized scope"));
+            return Err(SourceError::OutOfScope);
+        }
+        if !valid(&event.native_id) || !valid(&event.revision) || event.payload.len() > 512 * 1024 {
+            return Err(SourceError::InvalidEvent);
         }
         let key = serde_json::to_vec(&(
             &state.source_id,
@@ -101,7 +105,7 @@ impl Sources {
         )?);
         let result = writer.append_durable(&[op]).map_err(io::Error::other)?;
         if result.conflicts != 0 {
-            return Err(io::Error::other("source operation conflict"));
+            return Err(SourceError::EventConflict);
         }
         if !sample && result.written > 0 {
             state.automatic = Some(id.to_hex().to_string());
